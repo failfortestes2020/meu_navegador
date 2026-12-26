@@ -38,7 +38,7 @@ enum Command {
 
 // Reorder the existing launcher HWND, without creating a WebView inside Tao's callback.
 #[cfg(target_os = "windows")]
-fn raise_launcher(window: &tao::window::Window) {
+fn raise_overlay(window: &tao::window::Window, target_width: i32, target_height: Option<i32>) {
     use std::ffi::c_void;
     type Hwnd = *mut c_void;
     #[repr(C)]
@@ -50,20 +50,20 @@ fn raise_launcher(window: &tao::window::Window) {
         fn GetParent(hwnd: Hwnd) -> Hwnd;
         fn SetWindowPos(hwnd: Hwnd, after: Hwnd, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
     }
-    struct Search { root: Hwnd, found: Hwnd }
+    struct Search { root: Hwnd, found: Hwnd, width: i32, height: Option<i32> }
     unsafe extern "system" fn visit(hwnd: Hwnd, context: isize) -> i32 {
         let search = &mut *(context as *mut Search);
         let mut rect = WinRect { left: 0, top: 0, right: 0, bottom: 0 };
         if GetWindowRect(hwnd, &mut rect) == 0 { return 1; }
         // Direct child only: the browser renderer may contain nested HWNDs.
         if GetParent(hwnd) != search.root { return 1; }
-        if rect.right - rect.left == FLOAT_SIZE as i32 && rect.bottom - rect.top == FLOAT_SIZE as i32 {
+        if rect.right - rect.left == search.width && search.height.map_or(true, |height| rect.bottom - rect.top == height) {
             search.found = hwnd;
             return 0;
         }
         1
     }
-    let mut search = Search { root: window.hwnd() as Hwnd, found: std::ptr::null_mut() };
+    let mut search = Search { root: window.hwnd() as Hwnd, found: std::ptr::null_mut(), width: target_width, height: target_height };
     unsafe {
         EnumChildWindows(search.root, visit, &mut search as *mut Search as isize);
         if !search.found.is_null() {
@@ -244,7 +244,8 @@ fn main() -> wry::Result<()> {
                 if launcher_raise_at.is_some_and(|deadline| Instant::now() >= deadline) {
                     launcher_raise_at = None;
                     #[cfg(target_os = "windows")]
-                    raise_launcher(&window);
+                    if sidebar_open { raise_overlay(&window, SIDEBAR as i32, Some(window.inner_size().height as i32)); }
+                    raise_overlay(&window, FLOAT_SIZE as i32, Some(FLOAT_SIZE as i32));
                 }
                 if let Some((started, from, to)) = sidebar_animation {
                     let progress = (started.elapsed().as_secs_f32() * 1000.0 / ANIMATION_MS).min(1.0);
@@ -254,6 +255,10 @@ fn main() -> wry::Result<()> {
                         sidebar_width = width;
                         let size = window.inner_size();
                         let _ = _sidebar.set_bounds(Rect { position: PhysicalPosition::new(sidebar_width as i32 - SIDEBAR as i32, 0).into(), size: PhysicalSize::new(SIDEBAR, size.height).into() });
+                        if sidebar_open {
+                            #[cfg(target_os = "windows")]
+                            raise_overlay(&window, SIDEBAR as i32, Some(size.height as i32));
+                        }
                     }
                     if progress >= 1.0 { sidebar_animation = None; if !sidebar_open { let _ = _sidebar.set_visible(false); } }
                 }
@@ -272,7 +277,11 @@ fn main() -> wry::Result<()> {
                     match command {
                         Command::ToggleSidebar => {
                             sidebar_open = !sidebar_open;
-                            if sidebar_open { let _ = _sidebar.set_visible(true); }
+                            if sidebar_open {
+                                let _ = _sidebar.set_visible(true);
+                                #[cfg(target_os = "windows")]
+                                raise_overlay(&window, SIDEBAR as i32, Some(window.inner_size().height as i32));
+                            }
                             sidebar_animation = Some((Instant::now(), sidebar_width, if sidebar_open { SIDEBAR } else { COLLAPSED }));
                             let _ = _sidebar.evaluate_script(&format!("window.setSidebarOpen({})", sidebar_open));
                         }
