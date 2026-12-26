@@ -1,8 +1,28 @@
-# Meu Navegador
+# NEXUS — navegador experimental
 
-Navegador experimental para Windows 11, escrito em Rust e baseado em WebView2.
+Protótipo para Windows 11 em **Rust + WebView2**, com navegação e painel lateral futurista.
 
-## Objetivo
-Interface futurista com abas verticais, animações reativas, navegação rápida e armazenamento local.
+## Executar no PowerShell
 
-> Projeto em desenvolvimento. Não use como navegador principal até as funcionalidades de segurança, perfis e permissões estarem completas.
+Requisitos: Rust MSVC, Visual Studio C++ Build Tools e WebView2 Runtime.
+
+```powershell
+git clone https://github.com/failfortestes2020/meu_navegador.git
+cd meu_navegador
+cargo run
+```
+
+Para gerar um executável otimizado:
+
+```powershell
+cargo build --release
+.\target\release\meu-navegador.exe
+```
+
+## Estado da versão 0.1
+
+Implementados no código: janela, painel lateral, endereço e pesquisa, botões voltar/avançar/atualizar e atalhos para sites.
+
+**Ainda não implementados:** múltiplas abas reais, perfis isolados, favoritos persistentes, downloads próprios e personalização avançada.
+
+**Atenção:** código inicial ainda não compilado/testado no Windows; pode exigir ajustes de API de Wry/Tao. Não use como navegador principal.
