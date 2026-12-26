@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::sync::mpsc;
+use std::{sync::mpsc, time::{Duration, Instant}};
 use sysinfo::{Pid, ProcessesToUpdate, System};
 use tao::{
     dpi::{PhysicalPosition, PhysicalSize},
@@ -77,7 +77,18 @@ fn main() -> wry::Result<()> {
     let size = window.inner_size();
     let (tx, rx) = mpsc::channel::<Command>();
     let mut memory_system = System::new();
+    let mut last_memory_read = Instant::now() - Duration::from_secs(10);
+    // A shared WebView2 user-data directory allows the shell and page to
+    // reuse the same browser environment/process pool instead of isolating them.
+    let data_directory = std::env::var_os("LOCALAPPDATA")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("NexusBrowser")
+        .join("WebView2");
+    std::fs::create_dir_all(&data_directory)
+        .expect("Não foi possível preparar o perfil WebView2");
     let _sidebar = WebViewBuilder::new()
+        .with_data_directory(&data_directory)
         .with_html(include_str!("../ui/sidebar.html"))
         .with_bounds(sidebar_rect(size.height))
         .with_ipc_handler(move |message| {
@@ -88,6 +99,7 @@ fn main() -> wry::Result<()> {
         .build_as_child(&window)?;
 
     let page = WebViewBuilder::new()
+        .with_data_directory(&data_directory)
         .with_url(HOME)
         .with_bounds(page_rect(size.width, size.height))
         .build_as_child(&window)?;
@@ -111,9 +123,12 @@ fn main() -> wry::Result<()> {
                         Command::Reload => { let _ = page.evaluate_script("location.reload()"); }
                         Command::Home => { let _ = page.load_url(HOME); }
                         Command::Memory => {
-                            let used = browser_memory_bytes(&mut memory_system);
-                            let js = format!("window.updateMemory({used})");
-                            let _ = _sidebar.evaluate_script(&js);
+                            if last_memory_read.elapsed() >= Duration::from_secs(5) {
+                                let used = browser_memory_bytes(&mut memory_system);
+                                let js = format!("window.updateMemory({used})");
+                                let _ = _sidebar.evaluate_script(&js);
+                                last_memory_read = Instant::now();
+                            }
                         }
                     }
                 }
