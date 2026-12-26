@@ -7,7 +7,7 @@
 <style>
 :root{color-scheme:dark;--bg:#080c16;--panel:#111b2b;--edge:#24344a;--accent:#6de9df;--text:#e8f3ff;--muted:#8293aa}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 0 0,#17273b 0%,var(--bg) 64%);color:var(--text);font:13px 'Segoe UI Variable','Segoe UI',sans-serif;overflow:hidden}
-.shell{width:290px;height:100vh;padding:19px 15px;display:flex;flex-direction:column;gap:18px;border-right:1px solid var(--edge)}
+.shell{width:290px;height:100vh;padding:19px 15px;display:flex;flex-direction:column;gap:14px;border-right:1px solid var(--edge);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#406075 transparent}
 .logo{display:flex;align-items:center;gap:11px;padding:8px 9px;letter-spacing:3px;font-weight:700;font-size:15px}
 .orb{display:block;flex:none;width:25px;height:25px;border:1px solid #81f9e7;border-radius:9px;box-shadow:0 0 22px #36e4d466,inset 0 0 14px #3ce4d43b;transform:rotate(-18deg)}
 .logo-toggle{width:38px;height:38px;display:flex;align-items:center;justify-content:center;flex:none;padding:0;border:1px solid #6de9df44;background:#6de9df0b}
@@ -16,7 +16,7 @@
 body.collapsed .shell>:not(.logo){opacity:0;pointer-events:none;visibility:hidden}
 .shell>:not(.logo){transition:opacity .22s ease;opacity:1}
 body.collapsed .logo-text{opacity:0;transform:translateX(-12px)}
-body.collapsed .shell{padding-left:9px}
+body.collapsed .shell{padding-left:9px;overflow:hidden}
 body.collapsed .logo{padding-left:0}
 .sub{font-size:10px;letter-spacing:2px;color:var(--muted);font-weight:600;margin:3px 8px}
 .address{display:flex;gap:7px;padding:7px;background:#ffffff09;border:1px solid var(--edge);border-radius:15px;transition:.2s}
@@ -30,7 +30,7 @@ button:hover{background:#6de9df18;color:var(--accent);transform:translateY(-1px)
 .controls button:hover{background:#6de9df20}
 .space{border:1px solid var(--edge);border-radius:15px;padding:13px;background:linear-gradient(125deg,#142537,#0b1421)}
 .space strong{display:block;font-size:12px;margin-bottom:5px}.space span{font-size:11px;color:var(--muted)}
-.tabs{flex:1;min-height:0;overflow:auto}
+.tabs{flex:0 0 auto;min-height:38px;max-height:260px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#406075 transparent}
 .tab-head{display:flex;align-items:center;justify-content:space-between}
 .add-tab{font-size:20px;color:var(--accent);padding:4px 10px}
 .tab-icon{width:17px;height:17px;object-fit:contain;flex:none}
@@ -50,7 +50,7 @@ button:hover{background:#6de9df18;color:var(--accent);transform:translateY(-1px)
 .footer{border-top:1px solid var(--edge);padding:14px 8px 0;color:var(--muted);font-size:11px;display:flex;justify-content:space-between}
 .pulse{color:var(--accent)}
 /* Aquatic reveal: translucent currents, a rising wave and refracted highlights. */
-.shell{position:relative;isolation:isolate;overflow:hidden}
+.shell{position:relative;isolation:isolate;overflow-y:auto;overflow-x:hidden}
 .shell::before{content:"";position:absolute;inset:-35% -50%;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 35% 75%,#42f5de26,transparent 45%),radial-gradient(ellipse at 70% 30%,#559fff24,transparent 48%);transform:translateY(20%);opacity:0}
 .shell::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(170deg,transparent 20%,#b0fff522 42%,transparent 55%);opacity:0;transform:translateY(100%)}
 body.aqua-opening .shell::before{animation:aqua-current 700ms cubic-bezier(.16,1,.3,1) both}
@@ -80,6 +80,28 @@ body.aqua-opening .shell>*:not(.logo){animation:aqua-content 520ms cubic-bezier(
 .quick-slot span{font-size:9px;white-space:nowrap}
 .quick-tip{text-align:center;font-size:10px;color:var(--muted);margin-top:7px}
 @media(prefers-reduced-motion:reduce){.quick-wheel,.quick-stage{transition:none}}
+
+/* Compact icon dock and accessible expandable tools. */
+.feature-toolbar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;flex-shrink:0}
+.feature-icon{height:44px;display:grid;place-items:center;border:1px solid var(--edge);border-radius:12px;background:linear-gradient(145deg,#17293a,#0d1928);color:#9bb4c9}
+.feature-icon:hover,.feature-icon:focus-visible,.feature-icon.active{border-color:#6de9df8c;color:var(--accent);background:#6de9df1b;box-shadow:0 0 14px #6de9df1c}
+.feature-panel{border:1px solid #355267;border-radius:14px;background:linear-gradient(150deg,#142638,#0b1422);padding:11px;animation:feature-reveal .25s cubic-bezier(.2,.8,.2,1);min-width:0}
+.feature-panel[hidden]{display:none!important}
+.feature-heading{font-size:11px;letter-spacing:1px;font-weight:700;color:#b7d9e4;margin:0 0 10px}
+.feature-panel .eco,.feature-panel .memory{padding:10px}
+.feature-panel .quick-toggle{display:none}
+.feature-panel .quick-stage{height:274px;opacity:1;pointer-events:auto;overflow:visible}
+.feature-panel .quick-wheel{transform:scale(1) rotate(0);opacity:1}
+.feature-panel .quick-launch{margin:0}
+.feature-panel .quick-wheel{width:222px;height:222px;margin:8px auto 0}
+.feature-panel .quick-slot{transform:rotate(var(--angle)) translateY(-78px) rotate(calc(-1 * var(--angle)))}
+.feature-panel .quick-slot:hover,.feature-panel .quick-slot:focus-visible{transform:rotate(var(--angle)) translateY(-78px) rotate(calc(-1 * var(--angle))) scale(1.1)}
+.feature-panel .quick-stage{height:258px}
+.feature-panel .quick-wheel::after{inset:68px}
+.feature-panel .quick-center{inset:77px}
+.shell::-webkit-scrollbar,.tabs::-webkit-scrollbar{width:7px}
+.shell::-webkit-scrollbar-thumb,.tabs::-webkit-scrollbar-thumb{background:#406075;border-radius:8px}
+@keyframes feature-reveal{from{opacity:0;transform:translateY(-7px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
 </style>
 </head>
 <body class="collapsed">
@@ -92,22 +114,22 @@ body.aqua-opening .shell>*:not(.logo){animation:aqua-content 520ms cubic-bezier(
 <div class="space"><strong>◈ Espaço pessoal</strong><span>Ambiente local · sessão experimental</span></div>
 <div class="tab-head"><div class="sub">ABAS ABERTAS</div><button class="add-tab" title="Nova aba" onclick="send('new_tab')">+</button></div>
 <div class="tabs" id="tab-list"></div>
-<div class="eco"><label><input type="checkbox" id="eco-mode"> Modo econômico</label><small>Suspende abas inativas após 10 min. Ao voltar, a página recarrega.</small></div>
-<div class="eco"><label><input type="checkbox" id="ad-block"> Bloquear anúncios</label><small>Bloqueio básico de anúncios conhecidos e elementos publicitários. Pode afetar alguns sites. Desativado por padrão.</small></div>
-<section class="memory" aria-label="Estatísticas do bloqueador">
+<div class="feature-toolbar" role="toolbar" aria-label="Ferramentas do TODIOX"><button type="button" class="feature-icon" id="feature-eco" title="Modo econômico" aria-label="Modo econômico" aria-controls="panel-eco" aria-expanded="false" onclick="toggleFeature('eco')"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4c-9 0-15 4-15 12a5 5 0 0 0 5 5c8 0 12-7 10-17Z"/><path d="M4 20c4-6 8-9 13-12"/></svg></button><button type="button" class="feature-icon" id="feature-ad" title="Bloquear anúncios" aria-label="Bloquear anúncios" aria-controls="panel-ad" aria-expanded="false" onclick="toggleFeature('ad')"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 8 4v6c0 5-3 8-8 10-5-2-8-5-8-10V6l8-4Z"/><path d="m9 12 2 2 4-4"/></svg></button><button type="button" class="feature-icon" id="feature-stats" title="Estatísticas de anúncios" aria-label="Estatísticas de anúncios" aria-controls="panel-stats" aria-expanded="false" onclick="toggleFeature('stats')"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 16v-4m5 4V8m5 8v-6"/></svg></button><button type="button" class="feature-icon" id="feature-quick" title="Acesso rápido" aria-label="Acesso rápido" aria-controls="panel-quick" aria-expanded="false" onclick="toggleFeature('quick')"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6m0 6v6M3 12h6m6 0h6"/></svg></button><button type="button" class="feature-icon" id="feature-ram" title="Uso de memória RAM" aria-label="Uso de memória RAM" aria-controls="panel-ram" aria-expanded="false" onclick="toggleFeature('ram')"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v4m6-4v4M9 19v4m6-4v4M1 9h4m-4 6h4m14-6h4m-4 6h4"/></svg></button></div><div class="feature-panels"><div class="feature-panel" id="panel-eco" hidden><div class="feature-heading">Modo econômico</div><div class="eco"><label><input type="checkbox" id="eco-mode"> Modo econômico</label><small>Suspende abas inativas após 10 min. Ao voltar, a página recarrega.</small></div></div>
+<div class="feature-panel" id="panel-ad" hidden><div class="feature-heading">Bloquear anúncios</div><div class="eco"><label><input type="checkbox" id="ad-block"> Bloquear anúncios</label><small>Bloqueio básico de anúncios conhecidos e elementos publicitários. Pode afetar alguns sites. Desativado por padrão.</small></div></div>
+<div class="feature-panel" id="panel-stats" hidden><div class="feature-heading">Estatísticas de anúncios</div><section class="memory" aria-label="Estatísticas do bloqueador">
 <div class="memory-top"><strong>◈ TODIOX ADBLOCK</strong><span id="ad-state">DESATIVADO</span></div>
 <div class="memory-value" id="ad-total">0 bloqueios</div>
 <div class="memory-caption">Requisições fetch/XHR impedidas nesta sessão.</div>
 <div class="memory-caption" id="ad-domains">Nenhum domínio bloqueado ainda.</div>
 <div class="memory-caption">Ctrl+R: atualiza documento com URL renovada; não apaga todo o cache do WebView2.</div>
-</section>
-<section class="quick-launch" id="quick-launch">
+</section></div>
+<div class="feature-panel" id="panel-quick" hidden><div class="feature-heading">Acesso rápido</div><section class="quick-launch" id="quick-launch">
 <button class="quick-toggle" id="quick-toggle" type="button" aria-expanded="false" aria-controls="quick-stage" onclick="toggleQuickWheel()"><span>◉ ACESSO RÁPIDO</span><span class="quick-arrow">⌄</span></button>
 <div class="quick-stage" id="quick-stage" aria-hidden="true">
 <div class="quick-wheel" id="quick-wheel" role="group" aria-label="Roda de atalhos de sites"></div>
 <div class="quick-tip">Escolha um ícone para abrir uma nova aba</div>
-</div></section>
-<section class="memory" aria-label="Uso de RAM do navegador">
+</div></section></div>
+<div class="feature-panel" id="panel-ram" hidden><div class="feature-heading">Uso de memória RAM</div><section class="memory" aria-label="Uso de RAM do navegador">
 <div class="memory-top"><span>◫ RAM DO TODIOX</span><span id="ram-percent">--%</span></div>
 <div class="memory-value" id="ram-value">Aguardando leitura...</div>
 <div class="memory-caption" id="ram-private">Memória privada: calculando...</div>
@@ -115,7 +137,7 @@ body.aqua-opening .shell>*:not(.logo){animation:aqua-content 520ms cubic-bezier(
 <div class="memory-caption" id="ram-renderers">Renderizadores: aguardando...</div>
 <div class="memory-track" title="Escala de referência: 2 GB"><div class="memory-fill" id="ram-fill"></div></div>
 <div class="memory-caption" id="ram-caption">Aguardando processos · atualiza a cada 5 s</div>
-</section>
+</section></div></div>
 <div class="footer"><span>PREVIEW 0.1</span><span class="pulse">● MOTOR ATIVO</span></div>
 </div>
 <script>
@@ -221,6 +243,21 @@ window.updateMemory = function(sample) {
    sample.processes + ' processos · Rust: ' + Math.round(host) + ' MB · inclui memória compartilhada';
 };
 
+
+let openFeature = null;
+function toggleFeature(id) {
+ const next = openFeature === id ? null : id;
+ for (const key of ['eco','ad','stats','quick','ram']) {
+  const panel = document.getElementById('panel-' + key);
+  const button = document.getElementById('feature-' + key);
+  const active = key === next;
+  panel.hidden = !active;
+  button.classList.toggle('active',active);
+  button.setAttribute('aria-expanded',String(active));
+ }
+ openFeature = next;
+ if (next) requestAnimationFrame(() => document.getElementById('panel-' + next).scrollIntoView({block:'nearest',behavior:'smooth'}));
+}
 const quickSites = [
  ['GitHub','https://github.com','github.com'],
  ['YouTube','https://www.youtube.com','youtube.com'],
