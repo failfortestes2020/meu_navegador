@@ -12,7 +12,8 @@ use wry::{Rect, WebViewBuilder};
 use serde::Deserialize;
 
 const SIDEBAR: u32 = 290;
-const COLLAPSED: u32 = 56;
+const COLLAPSED: u32 = 0;
+const FLOAT_SIZE: u32 = 48;
 const ANIMATION_MS: f32 = 260.0;
 const HOME: &str = "https://www.google.com";
 
@@ -25,6 +26,7 @@ enum Command {
     Reload,
     Home,
     ToggleSidebar,
+    MoveFloat { dx: i32, dy: i32 },
     NewTab { value: Option<String> },
     SwitchTab { id: u64 },
     CloseTab { id: u64 },
@@ -128,20 +130,6 @@ fn main() -> wry::Result<()> {
     });
     let navigation_tx = tx.clone();
     let navigation_proxy = wake_proxy.clone();
-    let _sidebar = WebViewBuilder::new()
-        .with_html(include_str!("../ui/sidebar.html"))
-        .with_bounds(sidebar_rect(COLLAPSED, size.height))
-        .with_ipc_handler(move |message| {
-            if let Ok(command) = serde_json::from_str::<Command>(message.body()) {
-                if tx.send(command).is_ok() {
-                    // Wake the native event loop immediately instead of waiting
-                    // for a resize, mouse event, or another Windows message.
-                    let _ = wake_proxy.send_event(());
-                }
-            }
-        })
-        .build_as_child(&window)?;
-
     let first_navigation_tx = navigation_tx.clone();
     let first_navigation_proxy = navigation_proxy.clone();
     let first_loaded_tx = navigation_tx.clone();
@@ -161,9 +149,37 @@ fn main() -> wry::Result<()> {
             true
         })
         .with_url(HOME)
-        .with_bounds(page_rect(size.width, size.height, COLLAPSED))
+        .with_bounds(page_rect(size.width, size.height, 0))
         .build_as_child(&window)?;
 
+    let _sidebar = WebViewBuilder::new()
+        .with_html(include_str!("../ui/sidebar.html"))
+        .with_bounds(sidebar_rect(SIDEBAR, size.height))
+        .with_ipc_handler(move |message| {
+            if let Ok(command) = serde_json::from_str::<Command>(message.body()) {
+                if tx.send(command).is_ok() { let _ = wake_proxy.send_event(()); }
+            }
+        })
+        .build_as_child(&window)?;
+    let _ = _sidebar.set_visible(false);
+
+    // Separate always-on-top-in-child-order WebView: no reserved sidebar strip.
+    let float_tx = navigation_tx.clone();
+    let float_proxy = navigation_proxy.clone();
+    let _floating = WebViewBuilder::new()
+        .with_html(include_str!("../ui/floating.html"))
+        .with_bounds(Rect {
+            position: PhysicalPosition::new(10, 12).into(),
+            size: PhysicalSize::new(FLOAT_SIZE, FLOAT_SIZE).into(),
+        })
+        .with_ipc_handler(move |message| {
+            if let Ok(command) = serde_json::from_str::<Command>(message.body()) {
+                if float_tx.send(command).is_ok() { let _ = float_proxy.send_event(()); }
+            }
+        })
+        .build_as_child(&window)?;
+    let mut float_x: i32 = 10;
+    let mut float_y: i32 = 12;
     let mut tabs = vec![BrowserTab {
         id: 1, url: HOME.to_string(), view: page, loading: true,
         last_active: Instant::now(),
@@ -182,8 +198,11 @@ fn main() -> wry::Result<()> {
                 *control_flow = ControlFlow::Exit;
             }
             Event::WindowEvent { event: WindowEvent::Resized(size), .. } => {
-                let _ = _sidebar.set_bounds(sidebar_rect(sidebar_width, size.height));
-                for tab in &tabs { let _ = tab.view.set_bounds(page_rect(size.width, size.height, sidebar_width)); }
+                let _ = _sidebar.set_bounds(Rect { position: PhysicalPosition::new(sidebar_width as i32 - SIDEBAR as i32, 0).into(), size: PhysicalSize::new(SIDEBAR, size.height).into() });
+                float_x = float_x.clamp(0, size.width.saturating_sub(FLOAT_SIZE) as i32);
+                float_y = float_y.clamp(0, size.height.saturating_sub(FLOAT_SIZE) as i32);
+                let _ = _floating.set_bounds(Rect { position: PhysicalPosition::new(float_x, float_y).into(), size: PhysicalSize::new(FLOAT_SIZE, FLOAT_SIZE).into() });
+                for tab in &tabs { let _ = tab.view.set_bounds(page_rect(size.width, size.height, 0)); }
             }
             Event::MainEventsCleared => {
                 if let Some((started, from, to)) = sidebar_animation {
@@ -196,7 +215,7 @@ fn main() -> wry::Result<()> {
                         let _ = _sidebar.set_bounds(sidebar_rect(sidebar_width, size.height));
                         for tab in &tabs { let _ = tab.view.set_bounds(page_rect(size.width, size.height, sidebar_width)); }
                     }
-                    if progress >= 1.0 { sidebar_animation = None; }
+                    if progress >= 1.0 { sidebar_animation = None; if !sidebar_open { let _ = _sidebar.set_visible(false); } }
                 }
                 // Only the newest sample matters; never block navigation on RAM scanning.
                 let mut latest_memory = None;
@@ -213,8 +232,15 @@ fn main() -> wry::Result<()> {
                     match command {
                         Command::ToggleSidebar => {
                             sidebar_open = !sidebar_open;
+                            if sidebar_open { let _ = _sidebar.set_visible(true); }
                             sidebar_animation = Some((Instant::now(), sidebar_width, if sidebar_open { SIDEBAR } else { COLLAPSED }));
                             let _ = _sidebar.evaluate_script(&format!("window.setSidebarOpen({})", sidebar_open));
+                        }
+                        Command::MoveFloat { dx, dy } => {
+                            let size = window.inner_size();
+                            float_x = (float_x.saturating_add(dx)).clamp(0, size.width.saturating_sub(FLOAT_SIZE) as i32);
+                            float_y = (float_y.saturating_add(dy)).clamp(0, size.height.saturating_sub(FLOAT_SIZE) as i32);
+                            let _ = _floating.set_bounds(Rect { position: PhysicalPosition::new(float_x, float_y).into(), size: PhysicalSize::new(FLOAT_SIZE, FLOAT_SIZE).into() });
                         }
                         Command::Navigate { value } => {
                             let address = normalize_address(&value);
@@ -272,7 +298,7 @@ fn main() -> wry::Result<()> {
                                     true
                                 })
                                 .with_url(&address)
-                                .with_bounds(page_rect(window.inner_size().width, window.inner_size().height, sidebar_width))
+                                .with_bounds(page_rect(window.inner_size().width, window.inner_size().height, 0))
                                 .build_as_child(&window)
                             {
                                 Ok(view) => {
