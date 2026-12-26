@@ -107,9 +107,6 @@ window.updateMemory = function(used) {
  document.getElementById('ram-fill').style.width = Math.min(100, mb / 2048 * 100) + '%';
  document.getElementById('ram-fill').title = 'Escala visual: 2 GB';
 };
-// Avoid work when the app is minimized or the shell is not visible.
-setInterval(() => { if (document.visibilityState === 'visible') send('memory'); }, 5000);
-document.addEventListener('DOMContentLoaded', () => send('memory'));
 function send(type, extras={}){window.ipc.postMessage(JSON.stringify({type,...extras}))}
 function openSite(value){document.getElementById('address').value=value;send('navigate',{value})}
 document.getElementById('form').addEventListener('submit',e=>{e.preventDefault();send('navigate',{value:document.getElementById('address').value})});
