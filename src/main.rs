@@ -21,6 +21,7 @@ enum Command {
     Forward,
     Reload,
     Home,
+    Memory,
 }
 
 fn normalize_address(value: &str) -> String {
@@ -44,6 +45,24 @@ fn page_rect(width: u32, height: u32) -> Rect {
         position: PhysicalPosition::new(SIDEBAR as i32, 0).into(),
         size: PhysicalSize::new(width.saturating_sub(SIDEBAR), height).into(),
     }
+}
+
+#[cfg(windows)]
+fn memory_stats() -> Option<(u64, u64)> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut status = MEMORYSTATUSEX {
+        dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+        dwMemoryLoad: 0,
+        ullTotalPhys: 0,
+        ullAvailPhys: 0,
+        ullTotalPageFile: 0,
+        ullAvailPageFile: 0,
+        ullTotalVirtual: 0,
+        ullAvailVirtual: 0,
+        ullAvailExtendedVirtual: 0,
+    };
+    let success = unsafe { GlobalMemoryStatusEx(&mut status) };
+    (success != 0).then_some((status.ullTotalPhys - status.ullAvailPhys, status.ullTotalPhys))
 }
 
 fn main() -> wry::Result<()> {
@@ -89,6 +108,13 @@ fn main() -> wry::Result<()> {
                         Command::Forward => { let _ = page.evaluate_script("history.forward()"); }
                         Command::Reload => { let _ = page.evaluate_script("location.reload()"); }
                         Command::Home => { let _ = page.load_url(HOME); }
+                        Command::Memory => {
+                            #[cfg(windows)]
+                            if let Some((used, total)) = memory_stats() {
+                                let js = format!("window.updateMemory({used}, {total})");
+                                let _ = _sidebar.evaluate_script(&js);
+                            }
+                        }
                     }
                 }
             }
