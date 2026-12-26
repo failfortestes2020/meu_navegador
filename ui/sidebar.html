@@ -33,7 +33,8 @@ button:hover{background:#6de9df18;color:var(--accent);transform:translateY(-1px)
 .memory-fill{height:100%;width:0;background:linear-gradient(90deg,#6de9df,#74aaff);border-radius:9px;transition:width .5s}
 .memory-caption{font-size:10px;color:var(--muted);margin-top:7px}
 .footer{border-top:1px solid var(--edge);padding:14px 8px 0;color:var(--muted);font-size:11px;display:flex;justify-content:space-between}
-.pulse{color:var(--accent);animation:pulse 2s infinite}@keyframes pulse{50%{opacity:.35}}
+.pulse{color:var(--accent)}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
@@ -51,11 +52,11 @@ button:hover{background:#6de9df18;color:var(--accent);transform:translateY(-1px)
 <button class="tab" onclick="openSite('https://www.wikipedia.org')">◈ &nbsp; Wikipedia</button>
 <button class="tab" onclick="openSite('https://www.youtube.com')">▷ &nbsp; YouTube</button>
 </div>
-<section class="memory" aria-label="Uso de RAM do sistema">
+<section class="memory" aria-label="Uso de RAM do navegador">
 <div class="memory-top"><span>◫ RAM DO NEXUS</span><span id="ram-percent">--%</span></div>
 <div class="memory-value" id="ram-value">Aguardando leitura...</div>
 <div class="memory-track" title="Escala de referência: 2 GB"><div class="memory-fill" id="ram-fill"></div></div>
-<div class="memory-caption">NEXUS + processos WebView2 · atualiza a cada 3 s</div>
+<div class="memory-caption">NEXUS + processos WebView2 · atualiza a cada 5 s</div>
 </section>
 <div class="footer"><span>PREVIEW 0.1</span><span class="pulse">● MOTOR ATIVO</span></div>
 </div>
@@ -70,7 +71,8 @@ window.updateMemory = function(used) {
  document.getElementById('ram-fill').style.width = Math.min(100, mb / 2048 * 100) + '%';
  document.getElementById('ram-fill').title = 'Escala visual: 2 GB';
 };
-setInterval(() => send('memory'), 3000);
+// Avoid work when the app is minimized or the shell is not visible.
+setInterval(() => { if (document.visibilityState === 'visible') send('memory'); }, 5000);
 document.addEventListener('DOMContentLoaded', () => send('memory'));
 function send(type, extras={}){window.ipc.postMessage(JSON.stringify({type,...extras}))}
 function openSite(value){document.getElementById('address').value=value;send('navigate',{value})}
