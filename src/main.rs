@@ -154,7 +154,7 @@ fn main() -> wry::Result<()> {
 
     let _sidebar = WebViewBuilder::new()
         .with_html(include_str!("../ui/sidebar.html"))
-        .with_bounds(sidebar_rect(SIDEBAR, size.height))
+        .with_bounds(Rect { position: PhysicalPosition::new(-(SIDEBAR as i32), 0).into(), size: PhysicalSize::new(SIDEBAR, size.height).into() })
         .with_ipc_handler(move |message| {
             if let Ok(command) = serde_json::from_str::<Command>(message.body()) {
                 if tx.send(command).is_ok() { let _ = wake_proxy.send_event(()); }
