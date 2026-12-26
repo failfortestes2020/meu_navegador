@@ -26,6 +26,12 @@ button:hover{background:#6de9df18;color:var(--accent);transform:translateY(-1px)
 .tab{width:100%;text-align:left;padding:12px 11px;margin:4px 0;display:flex;align-items:center;gap:11px;font-size:12px}
 .tab.active{background:#6de9df15;color:var(--text);border:1px solid #6de9df36}
 .dot{height:8px;width:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 12px var(--accent)}
+.memory{border:1px solid var(--edge);border-radius:14px;padding:12px;background:#ffffff07}
+.memory-top{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:var(--muted)}
+.memory-value{font-size:14px;font-weight:700;color:var(--text);margin:8px 0}
+.memory-track{height:5px;border-radius:9px;background:#ffffff16;overflow:hidden}
+.memory-fill{height:100%;width:0;background:linear-gradient(90deg,#6de9df,#74aaff);border-radius:9px;transition:width .5s}
+.memory-caption{font-size:10px;color:var(--muted);margin-top:7px}
 .footer{border-top:1px solid var(--edge);padding:14px 8px 0;color:var(--muted);font-size:11px;display:flex;justify-content:space-between}
 .pulse{color:var(--accent);animation:pulse 2s infinite}@keyframes pulse{50%{opacity:.35}}
 </style>
@@ -45,9 +51,25 @@ button:hover{background:#6de9df18;color:var(--accent);transform:translateY(-1px)
 <button class="tab" onclick="openSite('https://www.wikipedia.org')">◈ &nbsp; Wikipedia</button>
 <button class="tab" onclick="openSite('https://www.youtube.com')">▷ &nbsp; YouTube</button>
 </div>
+<section class="memory" aria-label="Uso de RAM do sistema">
+<div class="memory-top"><span>◫ RAM DO SISTEMA</span><span id="ram-percent">--%</span></div>
+<div class="memory-value" id="ram-value">Aguardando leitura...</div>
+<div class="memory-track"><div class="memory-fill" id="ram-fill"></div></div>
+<div class="memory-caption">Memória física usada no Windows · atualiza a cada 3 s</div>
+</section>
 <div class="footer"><span>PREVIEW 0.1</span><span class="pulse">● MOTOR ATIVO</span></div>
 </div>
 <script>
+window.updateMemory = function(used, total) {
+ if (!Number.isFinite(used) || !Number.isFinite(total) || total <= 0) return;
+ const gb = n => (n / 1073741824).toFixed(1).replace('.', ',');
+ const pct = Math.max(0, Math.min(100, Math.round(used / total * 100)));
+ document.getElementById('ram-value').textContent = gb(used) + ' / ' + gb(total) + ' GB';
+ document.getElementById('ram-percent').textContent = pct + '%';
+ document.getElementById('ram-fill').style.width = pct + '%';
+};
+setInterval(() => send('memory'), 3000);
+document.addEventListener('DOMContentLoaded', () => send('memory'));
 function send(type, extras={}){window.ipc.postMessage(JSON.stringify({type,...extras}))}
 function openSite(value){document.getElementById('address').value=value;send('navigate',{value})}
 document.getElementById('form').addEventListener('submit',e=>{e.preventDefault();send('navigate',{value:document.getElementById('address').value})});
