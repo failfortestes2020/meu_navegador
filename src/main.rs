@@ -38,7 +38,7 @@ enum Command {
 
 // Reorder the existing launcher HWND, without creating a WebView inside Tao's callback.
 #[cfg(target_os = "windows")]
-fn raise_launcher(window: &tao::window::Window, x: i32, y: i32) {
+fn raise_launcher(window: &tao::window::Window) {
     use std::ffi::c_void;
     type Hwnd = *mut c_void;
     #[repr(C)]
@@ -50,7 +50,7 @@ fn raise_launcher(window: &tao::window::Window, x: i32, y: i32) {
         fn GetParent(hwnd: Hwnd) -> Hwnd;
         fn SetWindowPos(hwnd: Hwnd, after: Hwnd, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
     }
-    struct Search { root: Hwnd, x: i32, y: i32, found: Hwnd }
+    struct Search { root: Hwnd, found: Hwnd }
     unsafe extern "system" fn visit(hwnd: Hwnd, context: isize) -> i32 {
         let search = &mut *(context as *mut Search);
         let mut rect = WinRect { left: 0, top: 0, right: 0, bottom: 0 };
@@ -63,7 +63,7 @@ fn raise_launcher(window: &tao::window::Window, x: i32, y: i32) {
         }
         1
     }
-    let mut search = Search { root: window.hwnd() as Hwnd, x, y, found: std::ptr::null_mut() };
+    let mut search = Search { root: window.hwnd() as Hwnd, found: std::ptr::null_mut() };
     unsafe {
         EnumChildWindows(search.root, visit, &mut search as *mut Search as isize);
         if !search.found.is_null() {
@@ -244,7 +244,7 @@ fn main() -> wry::Result<()> {
                 if launcher_raise_at.is_some_and(|deadline| Instant::now() >= deadline) {
                     launcher_raise_at = None;
                     #[cfg(target_os = "windows")]
-                    raise_launcher(&window, float_x, float_y);
+                    raise_launcher(&window);
                 }
                 if let Some((started, from, to)) = sidebar_animation {
                     let progress = (started.elapsed().as_secs_f32() * 1000.0 / ANIMATION_MS).min(1.0);
