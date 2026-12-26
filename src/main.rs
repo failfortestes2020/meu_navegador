@@ -18,6 +18,37 @@ const COLLAPSED: u32 = 0;
 const FLOAT_SIZE: u32 = 48;
 const ANIMATION_MS: f32 = 420.0;
 const HOME: &str = "https://www.google.com";
+const AD_BLOCK_SCRIPT: &str = r#"
+(() => {
+ if (window.__todioxAdBlockInstalled) return;
+ window.__todioxAdBlockInstalled = true;
+ const domains = ['doubleclick.net','googlesyndication.com','googleadservices.com','adnxs.com','adsrvr.org','taboola.com','outbrain.com','criteo.com','pubmatic.com','rubiconproject.com','openx.net'];
+ const blocked = url => { try { const h = new URL(String(url), location.href).hostname.toLowerCase(); return domains.some(d => h === d || h.endsWith('.'+d)); } catch { return false; } };
+ let enabled = false;
+ const css = '[id^="google_ads_"],[id^="div-gpt-ad"],.adsbygoogle,[data-ad-slot],.ad-container,.advertisement,iframe[src*="doubleclick.net"]{display:none!important}';
+ let style;
+ const apply = () => {
+   if (!document.documentElement) return;
+   if (enabled && !style) { style = document.createElement('style'); style.textContent = css; document.documentElement.appendChild(style); }
+   if (!enabled && style) { style.remove(); style = null; }
+ };
+ document.addEventListener('DOMContentLoaded', apply);
+ const fetchOriginal = window.fetch;
+ window.fetch = function(resource) {
+   const url = typeof resource === 'string' ? resource : resource && resource.url;
+   if (enabled && blocked(url)) return Promise.reject(new TypeError('Blocked by TODIOX'));
+   return fetchOriginal.apply(this, arguments);
+ };
+ const xhrOpen = XMLHttpRequest.prototype.open, xhrSend = XMLHttpRequest.prototype.send;
+ XMLHttpRequest.prototype.open = function(method, url) { this.__todioxBlocked = blocked(url); return xhrOpen.apply(this, arguments); };
+ XMLHttpRequest.prototype.send = function() { if (enabled && this.__todioxBlocked) { this.abort(); return; } return xhrSend.apply(this, arguments); };
+ window.__todioxSetAdBlock = value => { enabled = !!value; apply(); };
+})();
+"#;
+fn ad_block_command(enabled: bool) -> String {
+    format!("window.__todioxSetAdBlock && window.__todioxSetAdBlock({enabled});")
+}
+
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -34,6 +65,7 @@ enum Command {
     CloseTab { id: u64 },
     SuspendTab { id: u64 },
     SetEcoMode { enabled: bool },
+    SetAdBlock { enabled: bool },
     TabNavigated { id: u64, url: String },
     TabLoaded { id: u64, url: String },
 }
@@ -233,6 +265,7 @@ fn main() -> wry::Result<()> {
     let first_loaded_tx = navigation_tx.clone();
     let first_loaded_proxy = navigation_proxy.clone();
     let page = WebViewBuilder::new()
+        .with_initialization_script(AD_BLOCK_SCRIPT)
         .with_on_page_load_handler(move |event, url| {
             if matches!(event, wry::PageLoadEvent::Finished) {
                 if first_loaded_tx.send(Command::TabLoaded { id: 1, url }).is_ok() {
@@ -275,6 +308,7 @@ fn main() -> wry::Result<()> {
     let mut sidebar_width = COLLAPSED;
     let mut sidebar_open = false;
     let mut eco_mode = false;
+    let mut ad_block_enabled = false;
     let mut last_eco_check = Instant::now();
     let mut sidebar_animation: Option<(Instant, u32, u32)> = None;
     let mut launcher_raise_at: Option<Instant> = Some(Instant::now() + Duration::from_millis(200));
@@ -397,6 +431,7 @@ fn main() -> wry::Result<()> {
                             let loaded_tx = navigation_tx.clone();
                             let loaded_proxy = navigation_proxy.clone();
                             match WebViewBuilder::new()
+                                .with_initialization_script(AD_BLOCK_SCRIPT)
                                 .with_on_page_load_handler(move |event, url| {
                                     if matches!(event, wry::PageLoadEvent::Finished) {
                                         if loaded_tx.send(Command::TabLoaded { id, url }).is_ok() {
@@ -417,6 +452,7 @@ fn main() -> wry::Result<()> {
                                 Ok(view) => {
                                     for old in &tabs { let _ = old.view.set_visible(false); }
                                     next_id += 1;
+                                    if ad_block_enabled { let _ = view.evaluate_script(&ad_block_command(true)); }
                                     tabs.push(BrowserTab { id, url: address, view, loading: true, last_active: Instant::now(), suspended: false });
                                     active = id;
                                     launcher_raise_at = Some(Instant::now() + Duration::from_millis(180));
@@ -438,6 +474,11 @@ fn main() -> wry::Result<()> {
                                 if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == id) { tab.last_active = Instant::now(); }
                                 tab_sync_pending = true;
                             }
+                        }
+                        Command::SetAdBlock { enabled } => {
+                            ad_block_enabled = enabled;
+                            for tab in &tabs { let _ = tab.view.evaluate_script(&ad_block_command(enabled)); }
+                            let _ = _sidebar.evaluate_script(&format!("window.setAdBlock({enabled})"));
                         }
                         Command::SetEcoMode { enabled } => {
                             eco_mode = enabled;
@@ -476,6 +517,7 @@ fn main() -> wry::Result<()> {
                             }
                         }
                         Command::TabLoaded { id, url } => {
+                            if ad_block_enabled { if let Some(tab) = tabs.iter().find(|tab| tab.id == id) { let _ = tab.view.evaluate_script(&ad_block_command(true)); } }
                             if id == active { launcher_raise_at = Some(Instant::now() + Duration::from_millis(160)); }
                             if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == id) {
                                 if tab.suspended { continue; }
