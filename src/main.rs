@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::{sync::mpsc, time::{Duration, Instant}};
+use std::{sync::mpsc, thread, time::Duration};
 use sysinfo::{Pid, ProcessesToUpdate, System};
 use tao::{
     dpi::{PhysicalPosition, PhysicalSize},
@@ -89,8 +89,18 @@ fn main() -> wry::Result<()> {
     let size = window.inner_size();
     let (tx, rx) = mpsc::channel::<Command>();
     let wake_proxy = event_loop.create_proxy();
-    let mut memory_system = System::new();
-    let mut last_memory_read = Instant::now() - Duration::from_secs(10);
+    // Sample memory outside the UI thread: process enumeration can block clicks.
+    let (memory_tx, memory_rx) = mpsc::channel::<u64>();
+    let memory_proxy = event_loop.create_proxy();
+    thread::spawn(move || {
+        let mut system = System::new();
+        loop {
+            let used = browser_memory_bytes(&mut system);
+            if memory_tx.send(used).is_err() { break; }
+            let _ = memory_proxy.send_event(());
+            thread::sleep(Duration::from_secs(5));
+        }
+    });
     let _sidebar = WebViewBuilder::new()
         .with_html(include_str!("../ui/sidebar.html"))
         .with_bounds(sidebar_rect(size.height))
@@ -126,6 +136,12 @@ fn main() -> wry::Result<()> {
                 for (_, _, tab) in &tabs { let _ = tab.set_bounds(page_rect(size.width, size.height)); }
             }
             Event::MainEventsCleared => {
+                // Only the newest sample matters; never block navigation on RAM scanning.
+                let mut latest_memory = None;
+                while let Ok(value) = memory_rx.try_recv() { latest_memory = Some(value); }
+                if let Some(used) = latest_memory {
+                    let _ = _sidebar.evaluate_script(&format!("window.updateMemory({used})"));
+                }
                 while let Ok(command) = rx.try_recv() {
                     match command {
                         Command::Navigate { value } => {
@@ -202,14 +218,7 @@ fn main() -> wry::Result<()> {
                                 }
                             }
                         }
-                        Command::Memory => {
-                            if last_memory_read.elapsed() >= Duration::from_secs(5) {
-                                let used = browser_memory_bytes(&mut memory_system);
-                                let js = format!("window.updateMemory({used})");
-                                let _ = _sidebar.evaluate_script(&js);
-                                last_memory_read = Instant::now();
-                            }
-                        }
+                        Command::Memory => { /* RAM is sampled by a background worker. */ }
                     }
                 }
                 if tab_sync_pending {
