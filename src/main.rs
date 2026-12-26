@@ -22,7 +22,6 @@ enum Command {
     Forward,
     Reload,
     Home,
-    Memory,
     NewTab { value: Option<String> },
     SwitchTab { id: u64 },
     CloseTab { id: u64 },
@@ -53,12 +52,20 @@ fn page_rect(width: u32, height: u32) -> Rect {
     }
 }
 
-// Includes the browser host and its WebView2 child processes, excluding other apps.
-fn browser_memory_bytes(system: &mut System) -> u64 {
+// Resident memory (RSS/working set) is NOT private memory: shared pages can
+// be counted in multiple processes. Keep this explicit in the UI.
+#[derive(Clone, Copy)]
+struct MemorySample {
+    resident_bytes: u64,
+    process_count: usize,
+    host_bytes: u64,
+}
+
+fn browser_memory_sample(system: &mut System) -> MemorySample {
     system.refresh_processes(ProcessesToUpdate::All, true);
     let root = Pid::from_u32(std::process::id());
     let processes = system.processes();
-    processes.iter().filter(|(pid, _)| {
+    let descendants: Vec<_> = processes.iter().filter(|(pid, _)| {
         let mut current = **pid;
         for _ in 0..64 {
             if current == root { return true; }
@@ -68,7 +75,12 @@ fn browser_memory_bytes(system: &mut System) -> u64 {
             }
         }
         false
-    }).map(|(_, process)| process.memory()).sum()
+    }).collect();
+    MemorySample {
+        resident_bytes: descendants.iter().map(|(_, process)| process.memory()).sum(),
+        process_count: descendants.len(),
+        host_bytes: processes.get(&root).map(|process| process.memory()).unwrap_or(0),
+    }
 }
 
 struct BrowserTab {
@@ -81,7 +93,7 @@ struct BrowserTab {
 
 fn sync_tabs(sidebar: &wry::WebView, tabs: &[BrowserTab], active: u64) {
     let items: Vec<_> = tabs.iter().map(|tab| {
-        serde_json::json!({"id": tab.id, "url": tab.url, "loading": tab.loading})
+        serde_json::json!({"id": tab.id, "url": tab.url, "loading": tab.loading, "inactive_seconds": if tab.id == active { 0 } else { tab.last_active.elapsed().as_secs() }})
     }).collect();
     let payload = serde_json::json!({"tabs": items, "active": active});
     let script = format!("window.renderTabs({payload})");
@@ -100,12 +112,12 @@ fn main() -> wry::Result<()> {
     let (tx, rx) = mpsc::channel::<Command>();
     let wake_proxy = event_loop.create_proxy();
     // Sample memory outside the UI thread: process enumeration can block clicks.
-    let (memory_tx, memory_rx) = mpsc::channel::<u64>();
+    let (memory_tx, memory_rx) = mpsc::channel::<MemorySample>();
     let memory_proxy = event_loop.create_proxy();
     thread::spawn(move || {
         let mut system = System::new();
         loop {
-            let used = browser_memory_bytes(&mut system);
+            let used = browser_memory_sample(&mut system);
             if memory_tx.send(used).is_err() { break; }
             let _ = memory_proxy.send_event(());
             thread::sleep(Duration::from_secs(5));
@@ -172,7 +184,12 @@ fn main() -> wry::Result<()> {
                 let mut latest_memory = None;
                 while let Ok(value) = memory_rx.try_recv() { latest_memory = Some(value); }
                 if let Some(used) = latest_memory {
-                    let _ = _sidebar.evaluate_script(&format!("window.updateMemory({used})"));
+                    let payload = serde_json::json!({
+                        "resident": used.resident_bytes,
+                        "host": used.host_bytes,
+                        "processes": used.process_count
+                    });
+                    let _ = _sidebar.evaluate_script(&format!("window.updateMemory({payload})"));
                 }
                 while let Ok(command) = rx.try_recv() {
                     match command {
@@ -288,7 +305,6 @@ fn main() -> wry::Result<()> {
                                 }
                             }
                         }
-                        Command::Memory => { /* RAM is sampled by a background worker. */ }
                     }
                 }
                 if tab_sync_pending {
