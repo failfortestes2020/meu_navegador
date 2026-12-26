@@ -12,6 +12,8 @@ use wry::{Rect, WebViewBuilder};
 use serde::Deserialize;
 
 const SIDEBAR: u32 = 290;
+const COLLAPSED: u32 = 56;
+const ANIMATION_MS: f32 = 260.0;
 const HOME: &str = "https://www.google.com";
 
 #[derive(Debug, Deserialize)]
@@ -22,6 +24,7 @@ enum Command {
     Forward,
     Reload,
     Home,
+    ToggleSidebar,
     NewTab { value: Option<String> },
     SwitchTab { id: u64 },
     CloseTab { id: u64 },
@@ -41,14 +44,14 @@ fn normalize_address(value: &str) -> String {
     format!("https://www.google.com/search?q={}", url::form_urlencoded::byte_serialize(value.as_bytes()).collect::<String>())
 }
 
-fn sidebar_rect(height: u32) -> Rect {
-    Rect { position: PhysicalPosition::new(0, 0).into(), size: PhysicalSize::new(SIDEBAR, height).into() }
+fn sidebar_rect(width: u32, height: u32) -> Rect {
+    Rect { position: PhysicalPosition::new(0, 0).into(), size: PhysicalSize::new(width, height).into() }
 }
 
-fn page_rect(width: u32, height: u32) -> Rect {
+fn page_rect(width: u32, height: u32, sidebar_width: u32) -> Rect {
     Rect {
-        position: PhysicalPosition::new(SIDEBAR as i32, 0).into(),
-        size: PhysicalSize::new(width.saturating_sub(SIDEBAR), height).into(),
+        position: PhysicalPosition::new(sidebar_width as i32, 0).into(),
+        size: PhysicalSize::new(width.saturating_sub(sidebar_width), height).into(),
     }
 }
 
@@ -103,7 +106,7 @@ fn sync_tabs(sidebar: &wry::WebView, tabs: &[BrowserTab], active: u64) {
 fn main() -> wry::Result<()> {
     let event_loop = EventLoopBuilder::<()>::with_user_event().build();
     let window = WindowBuilder::new()
-        .with_title("NEXUS | Experimental Browser")
+        .with_title("TODIOX | Browser")
         .with_inner_size(tao::dpi::LogicalSize::new(1380.0, 860.0))
         .build(&event_loop)
         .expect("Não foi possível criar a janela");
@@ -127,7 +130,7 @@ fn main() -> wry::Result<()> {
     let navigation_proxy = wake_proxy.clone();
     let _sidebar = WebViewBuilder::new()
         .with_html(include_str!("../ui/sidebar.html"))
-        .with_bounds(sidebar_rect(size.height))
+        .with_bounds(sidebar_rect(COLLAPSED, size.height))
         .with_ipc_handler(move |message| {
             if let Ok(command) = serde_json::from_str::<Command>(message.body()) {
                 if tx.send(command).is_ok() {
@@ -158,7 +161,7 @@ fn main() -> wry::Result<()> {
             true
         })
         .with_url(HOME)
-        .with_bounds(page_rect(size.width, size.height))
+        .with_bounds(page_rect(size.width, size.height, COLLAPSED))
         .build_as_child(&window)?;
 
     let mut tabs = vec![BrowserTab {
@@ -168,18 +171,33 @@ fn main() -> wry::Result<()> {
     let mut active = 1u64;
     let mut next_id = 2u64;
     let mut tab_sync_pending = true;
+    let mut sidebar_width = COLLAPSED;
+    let mut sidebar_open = false;
+    let mut sidebar_animation: Option<(Instant, u32, u32)> = None;
 
     event_loop.run(move |event, _, control_flow| {
-        *control_flow = ControlFlow::Wait;
+        *control_flow = if sidebar_animation.is_some() { ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(16)) } else { ControlFlow::Wait };
         match event {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 *control_flow = ControlFlow::Exit;
             }
             Event::WindowEvent { event: WindowEvent::Resized(size), .. } => {
                 let _ = _sidebar.set_bounds(sidebar_rect(size.height));
-                for tab in &tabs { let _ = tab.view.set_bounds(page_rect(size.width, size.height)); }
+                for tab in &tabs { let _ = tab.view.set_bounds(page_rect(size.width, size.height, sidebar_width)); }
             }
             Event::MainEventsCleared => {
+                if let Some((started, from, to)) = sidebar_animation {
+                    let progress = (started.elapsed().as_secs_f32() * 1000.0 / ANIMATION_MS).min(1.0);
+                    let eased = 1.0 - (1.0 - progress).powi(3);
+                    let width = (from as f32 + (to as f32 - from as f32) * eased).round() as u32;
+                    if width != sidebar_width {
+                        sidebar_width = width;
+                        let size = window.inner_size();
+                        let _ = _sidebar.set_bounds(sidebar_rect(sidebar_width, size.height));
+                        for tab in &tabs { let _ = tab.view.set_bounds(page_rect(size.width, size.height, sidebar_width)); }
+                    }
+                    if progress >= 1.0 { sidebar_animation = None; }
+                }
                 // Only the newest sample matters; never block navigation on RAM scanning.
                 let mut latest_memory = None;
                 while let Ok(value) = memory_rx.try_recv() { latest_memory = Some(value); }
@@ -193,6 +211,11 @@ fn main() -> wry::Result<()> {
                 }
                 while let Ok(command) = rx.try_recv() {
                     match command {
+                        Command::ToggleSidebar => {
+                            sidebar_open = !sidebar_open;
+                            sidebar_animation = Some((Instant::now(), sidebar_width, if sidebar_open { SIDEBAR } else { COLLAPSED }));
+                            let _ = _sidebar.evaluate_script(&format!("window.setSidebarOpen({})", sidebar_open));
+                        }
                         Command::Navigate { value } => {
                             let address = normalize_address(&value);
                             if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == active) {
@@ -249,7 +272,7 @@ fn main() -> wry::Result<()> {
                                     true
                                 })
                                 .with_url(&address)
-                                .with_bounds(page_rect(window.inner_size().width, window.inner_size().height))
+                                .with_bounds(page_rect(window.inner_size().width, window.inner_size().height, sidebar_width))
                                 .build_as_child(&window)
                             {
                                 Ok(view) => {
