@@ -186,9 +186,10 @@ fn main() -> wry::Result<()> {
     let mut sidebar_width = COLLAPSED;
     let mut sidebar_open = false;
     let mut sidebar_animation: Option<(Instant, u32, u32)> = None;
+    let mut launcher_refresh_at: Option<Instant> = None;
 
     event_loop.run(move |event, _, control_flow| {
-        *control_flow = if sidebar_animation.is_some() { ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(16)) } else { ControlFlow::Wait };
+        *control_flow = if sidebar_animation.is_some() { ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(16)) } else if let Some(deadline) = launcher_refresh_at { ControlFlow::WaitUntil(deadline) } else { ControlFlow::Wait };
         match event {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 *control_flow = ControlFlow::Exit;
@@ -201,6 +202,13 @@ fn main() -> wry::Result<()> {
                 for tab in &tabs { let _ = tab.view.set_bounds(page_rect(size.width, size.height, 0)); }
             }
             Event::MainEventsCleared => {
+                if launcher_refresh_at.is_some_and(|at| Instant::now() >= at) {
+                    launcher_refresh_at = None;
+                    match build_floating(&window, navigation_tx.clone(), navigation_proxy.clone(), float_x, float_y) {
+                        Ok(new_float) => { floating = new_float; }
+                        Err(err) => eprintln!("Erro ao restaurar botao flutuante: {err}"),
+                    }
+                }
                 if let Some((started, from, to)) = sidebar_animation {
                     let progress = (started.elapsed().as_secs_f32() * 1000.0 / ANIMATION_MS).min(1.0);
                     let eased = if progress < 0.5 { 4.0 * progress * progress * progress } else { 1.0 - (-2.0 * progress + 2.0).powi(3) / 2.0 };
@@ -338,6 +346,7 @@ fn main() -> wry::Result<()> {
                             }
                         }
                         Command::TabNavigated { id, url } => {
+                            if id == active { launcher_refresh_at = Some(Instant::now() + Duration::from_millis(220)); }
                             if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == id) {
                                 if tab.url != url || !tab.loading {
                                     tab.url = url;
@@ -347,6 +356,7 @@ fn main() -> wry::Result<()> {
                             }
                         }
                         Command::TabLoaded { id, url } => {
+                            if id == active { launcher_refresh_at = Some(Instant::now() + Duration::from_millis(180)); }
                             if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == id) {
                                 if tab.url != url || tab.loading {
                                     tab.url = url;
