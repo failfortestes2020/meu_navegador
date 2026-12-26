@@ -41,7 +41,7 @@ button:hover{background:#6de9df18;color:var(--accent);transform:translateY(-1px)
 .tab.loading .tab-icon{opacity:.55}
 .tab.active{background:#6de9df15;color:var(--text);border:1px solid #6de9df36}
 .dot{height:8px;width:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 12px var(--accent)}
-.memory{border:1px solid var(--edge);border-radius:14px;padding:12px;background:#ffffff07}
+.eco{padding:10px 12px;border:1px solid var(--edge);border-radius:12px;background:#ffffff07}.eco label{display:flex;align-items:center;gap:8px;font-size:12px}.eco input{flex:none;accent-color:#6de9df}.eco small{display:block;color:var(--muted);font-size:10px;line-height:1.5;margin-top:6px}.tab-suspend{font-size:13px;padding:3px 6px;color:var(--accent)}.tab.suspended{opacity:.65}.memory{border:1px solid var(--edge);border-radius:14px;padding:12px;background:#ffffff07}
 .memory-top{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:var(--muted)}
 .memory-value{font-size:14px;font-weight:700;color:var(--text);margin:8px 0}
 .memory-track{height:5px;border-radius:9px;background:#ffffff16;overflow:hidden}
@@ -74,6 +74,7 @@ body.aqua-opening .shell>*:not(.logo){animation:aqua-content 520ms cubic-bezier(
 <div class="space"><strong>◈ Espaço pessoal</strong><span>Ambiente local · sessão experimental</span></div>
 <div class="tab-head"><div class="sub">ABAS ABERTAS</div><button class="add-tab" title="Nova aba" onclick="send('new_tab')">+</button></div>
 <div class="tabs" id="tab-list"></div>
+<div class="eco"><label><input type="checkbox" id="eco-mode"> Modo econômico</label><small>Suspende abas inativas após 10 min. Ao voltar, a página recarrega.</small></div>
 <div class="sub">ACESSO RÁPIDO</div>
 <div class="controls"><button title="GitHub" onclick="openSite('https://github.com')">⌘</button><button title="Wikipedia" onclick="openSite('https://www.wikipedia.org')">◈</button><button title="YouTube" onclick="openSite('https://www.youtube.com')">▷</button></div>
 <section class="memory" aria-label="Uso de RAM do navegador">
@@ -110,16 +111,20 @@ window.renderTabs = function(state) {
      const select = document.createElement('button');
      select.className = 'tab-name';
      select.onclick = () => send('switch_tab', {id:tab.id});
+     const suspend = document.createElement('button');
+     suspend.className = 'tab-suspend'; suspend.textContent = '◌'; suspend.title = 'Suspender aba para economizar memória';
+     suspend.onclick = () => send('suspend_tab', {id:tab.id});
      const close = document.createElement('button');
      close.className = 'tab-close';
      close.textContent = '×';
      close.title = 'Fechar aba';
      close.onclick = () => send('close_tab', {id:tab.id});
-     row.append(favicon, select, close);
+     row.append(favicon, select, suspend, close);
      tabNodes.set(tab.id, row);
    }
    row.classList.toggle('active', tab.id === state.active);
    row.classList.toggle('loading', !!tab.loading);
+   row.classList.toggle('suspended', !!tab.suspended);
    let label = tab.url;
    let iconUrl = '';
    try {
@@ -127,14 +132,15 @@ window.renderTabs = function(state) {
      label = parsed.hostname.replace(/^www\./, '');
      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') iconUrl = parsed.origin + '/favicon.ico';
    } catch {}
-   const [favicon, select, close] = row.children;
+   const [favicon, select, suspend, close] = row.children;
+   suspend.style.display = tab.id === state.active || tab.suspended ? 'none' : '';
+   select.title = tab.suspended ? 'Suspensa · clique para recarregar' : tab.url;
    if (favicon.dataset.url !== iconUrl) {
      favicon.dataset.url = iconUrl;
      favicon.style.display = iconUrl ? '' : 'none';
      if (iconUrl) favicon.src = iconUrl;
    }
    if (select.textContent !== label) select.textContent = label;
-   select.title = tab.url;
    close.disabled = state.tabs.length === 1;
    list.appendChild(row);
    if (tab.id === state.active && document.activeElement !== document.getElementById('address')) {
@@ -152,6 +158,8 @@ document.addEventListener('keydown', event => {
    event.preventDefault(); document.getElementById('address').focus(); document.getElementById('address').select();
  }
 });
+window.setEcoMode = function(enabled) { document.getElementById('eco-mode').checked = enabled; };
+document.getElementById('eco-mode').addEventListener('change', e => send('set_eco_mode', {enabled:e.target.checked}));
 window.updateMemory = function(sample) {
  if (!sample || !Number.isFinite(sample.resident) || sample.resident < 0) return;
  const mb = sample.resident / 1048576;
