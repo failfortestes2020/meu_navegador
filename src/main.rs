@@ -25,6 +25,8 @@ const AD_BLOCK_SCRIPT: &str = r#"
  const domains = ['doubleclick.net','googlesyndication.com','googleadservices.com','adnxs.com','adsrvr.org','taboola.com','outbrain.com','criteo.com','pubmatic.com','rubiconproject.com','openx.net'];
  const blocked = url => { try { const h = new URL(String(url), location.href).hostname.toLowerCase(); return domains.some(d => h === d || h.endsWith('.'+d)); } catch { return false; } };
  let enabled = false;
+ let tabId = 0;
+ const report = url => { try { window.ipc.postMessage(JSON.stringify({type:"ad_blocked",id:tabId,domain:new URL(String(url),location.href).hostname})); } catch {} };
  const css = '[id^="google_ads_"],[id^="div-gpt-ad"],.adsbygoogle,[data-ad-slot],.ad-container,.advertisement,iframe[src*="doubleclick.net"]{display:none!important}';
  let style;
  const apply = () => {
@@ -36,13 +38,15 @@ const AD_BLOCK_SCRIPT: &str = r#"
  const fetchOriginal = window.fetch;
  window.fetch = function(resource) {
    const url = typeof resource === 'string' ? resource : resource && resource.url;
-   if (enabled && blocked(url)) return Promise.reject(new TypeError('Blocked by TODIOX'));
+   if (enabled && blocked(url)) { report(url); return Promise.reject(new TypeError('Blocked by TODIOX')); }
    return fetchOriginal.apply(this, arguments);
  };
  const xhrOpen = XMLHttpRequest.prototype.open, xhrSend = XMLHttpRequest.prototype.send;
- XMLHttpRequest.prototype.open = function(method, url) { this.__todioxBlocked = blocked(url); return xhrOpen.apply(this, arguments); };
- XMLHttpRequest.prototype.send = function() { if (enabled && this.__todioxBlocked) { this.abort(); return; } return xhrSend.apply(this, arguments); };
+ XMLHttpRequest.prototype.open = function(method, url) { this.__todioxBlocked = blocked(url); this.__todioxUrl = url; return xhrOpen.apply(this, arguments); };
+ XMLHttpRequest.prototype.send = function() { if (enabled && this.__todioxBlocked) { report(this.responseURL || this.__todioxUrl); this.abort(); return; } return xhrSend.apply(this, arguments); };
  window.__todioxSetAdBlock = value => { enabled = !!value; apply(); };
+ window.__todioxSetTabId = value => { tabId = Number(value) || 0; };
+ document.addEventListener("keydown", e => { if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "r") { e.preventDefault(); window.ipc.postMessage(JSON.stringify({type:"reload_fresh"})); } }, true);
 })();
 "#;
 fn ad_block_command(enabled: bool) -> String {
@@ -66,6 +70,8 @@ enum Command {
     SuspendTab { id: u64 },
     SetEcoMode { enabled: bool },
     SetAdBlock { enabled: bool },
+    AdBlocked { id: u64, domain: String },
+    ReloadFresh,
     TabNavigated { id: u64, url: String },
     TabLoaded { id: u64, url: String },
 }
@@ -266,6 +272,7 @@ fn main() -> wry::Result<()> {
     let first_loaded_proxy = navigation_proxy.clone();
     let page = WebViewBuilder::new()
         .with_initialization_script(AD_BLOCK_SCRIPT)
+        .with_ipc_handler({ let tx = navigation_tx.clone(); let proxy = navigation_proxy.clone(); move |message| { if let Ok(command) = serde_json::from_str::<Command>(message.body()) { if tx.send(command).is_ok() { let _ = proxy.send_event(()); } } } })
         .with_on_page_load_handler(move |event, url| {
             if matches!(event, wry::PageLoadEvent::Finished) {
                 if first_loaded_tx.send(Command::TabLoaded { id: 1, url }).is_ok() {
@@ -303,12 +310,15 @@ fn main() -> wry::Result<()> {
         last_active: Instant::now(), suspended: false,
     }];
     let mut active = 1u64;
+    let _ = tabs[0].view.evaluate_script("window.__todioxSetTabId && window.__todioxSetTabId(1)");
     let mut next_id = 2u64;
     let mut tab_sync_pending = true;
     let mut sidebar_width = COLLAPSED;
     let mut sidebar_open = false;
     let mut eco_mode = false;
     let mut ad_block_enabled = false;
+    let mut blocked_total: u64 = 0;
+    let mut blocked_domains: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
     let mut last_eco_check = Instant::now();
     let mut sidebar_animation: Option<(Instant, u32, u32)> = None;
     let mut launcher_raise_at: Option<Instant> = Some(Instant::now() + Duration::from_millis(200));
@@ -432,6 +442,7 @@ fn main() -> wry::Result<()> {
                             let loaded_proxy = navigation_proxy.clone();
                             match WebViewBuilder::new()
                                 .with_initialization_script(AD_BLOCK_SCRIPT)
+                                .with_ipc_handler({ let tx = navigation_tx.clone(); let proxy = navigation_proxy.clone(); move |message| { if let Ok(command) = serde_json::from_str::<Command>(message.body()) { if tx.send(command).is_ok() { let _ = proxy.send_event(()); } } } })
                                 .with_on_page_load_handler(move |event, url| {
                                     if matches!(event, wry::PageLoadEvent::Finished) {
                                         if loaded_tx.send(Command::TabLoaded { id, url }).is_ok() {
@@ -452,6 +463,7 @@ fn main() -> wry::Result<()> {
                                 Ok(view) => {
                                     for old in &tabs { let _ = old.view.set_visible(false); }
                                     next_id += 1;
+                                    let _ = view.evaluate_script(&format!("window.__todioxSetTabId && window.__todioxSetTabId({id})"));
                                     if ad_block_enabled { let _ = view.evaluate_script(&ad_block_command(true)); }
                                     tabs.push(BrowserTab { id, url: address, view, loading: true, last_active: Instant::now(), suspended: false });
                                     active = id;
@@ -473,6 +485,25 @@ fn main() -> wry::Result<()> {
                                 launcher_raise_at = Some(Instant::now() + Duration::from_millis(120));
                                 if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == id) { tab.last_active = Instant::now(); }
                                 tab_sync_pending = true;
+                            }
+                        }
+                        Command::AdBlocked { id: _, domain } => {
+                            if ad_block_enabled && domain.len() <= 253 {
+                                blocked_total += 1;
+                                *blocked_domains.entry(domain).or_default() += 1;
+                                let top: Vec<_> = blocked_domains.iter().map(|(host, count)| (host.clone(), *count)).collect();
+                                let payload = serde_json::json!({"total": blocked_total, "domains": top});
+                                let _ = _sidebar.evaluate_script(&format!("window.updateAdStats({payload})"));
+                            }
+                        }
+                        Command::ReloadFresh => {
+                            if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == active) {
+                                if let Ok(mut url) = url::Url::parse(&tab.url) {
+                                    if url.scheme() == "https" || url.scheme() == "http" {
+                                        url.query_pairs_mut().append_pair("_todiox_refresh", &format!("{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis()));
+                                        let _ = tab.view.load_url(url.as_str());
+                                    } else { let _ = tab.view.evaluate_script("location.reload()"); }
+                                }
                             }
                         }
                         Command::SetAdBlock { enabled } => {
@@ -517,7 +548,7 @@ fn main() -> wry::Result<()> {
                             }
                         }
                         Command::TabLoaded { id, url } => {
-                            if ad_block_enabled { if let Some(tab) = tabs.iter().find(|tab| tab.id == id) { let _ = tab.view.evaluate_script(&ad_block_command(true)); } }
+                            if let Some(tab) = tabs.iter().find(|tab| tab.id == id) { let _ = tab.view.evaluate_script(&format!("window.__todioxSetTabId && window.__todioxSetTabId({id})")); if ad_block_enabled { let _ = tab.view.evaluate_script(&ad_block_command(true)); } }
                             if id == active { launcher_raise_at = Some(Instant::now() + Duration::from_millis(160)); }
                             if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == id) {
                                 if tab.suspended { continue; }
