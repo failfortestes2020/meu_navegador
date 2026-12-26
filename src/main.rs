@@ -14,7 +14,7 @@ use serde::Deserialize;
 const SIDEBAR: u32 = 290;
 const COLLAPSED: u32 = 0;
 const FLOAT_SIZE: u32 = 48;
-const ANIMATION_MS: f32 = 260.0;
+const ANIMATION_MS: f32 = 420.0;
 const HOME: &str = "https://www.google.com";
 
 #[derive(Debug, Deserialize)]
@@ -207,7 +207,7 @@ fn main() -> wry::Result<()> {
             Event::MainEventsCleared => {
                 if let Some((started, from, to)) = sidebar_animation {
                     let progress = (started.elapsed().as_secs_f32() * 1000.0 / ANIMATION_MS).min(1.0);
-                    let eased = 1.0 - (1.0 - progress).powi(3);
+                    let eased = if progress < 0.5 { 4.0 * progress * progress * progress } else { 1.0 - (-2.0 * progress + 2.0).powi(3) / 2.0 };
                     let width = (from as f32 + (to as f32 - from as f32) * eased).round() as u32;
                     if width != sidebar_width {
                         sidebar_width = width;
