@@ -1,6 +1,6 @@
-# NEXUS — navegador experimental
+# TODIOX — navegador experimental
 
-Protótipo para Windows 11 em **Rust + WebView2**, com navegação e painel lateral futurista.
+Protótipo para Windows 11 em **Rust + WebView2**, com navegação e painel lateral retrátil com animação e WebView2.
 
 ## Executar no PowerShell
 
