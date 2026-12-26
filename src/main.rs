@@ -137,6 +137,8 @@ struct MemorySample {
     process_count: usize,
     host_bytes: u64,
     private_bytes: Option<u64>,
+    gpu_process_bytes: u64,
+    renderer_process_bytes: u64,
 }
 
 fn browser_memory_sample(system: &mut System) -> MemorySample {
@@ -158,6 +160,8 @@ fn browser_memory_sample(system: &mut System) -> MemorySample {
         resident_bytes: descendants.iter().map(|(_, process)| process.memory()).sum(),
         process_count: descendants.len(),
         host_bytes: processes.get(&root).map(|process| process.memory()).unwrap_or(0),
+        gpu_process_bytes: descendants.iter().filter(|(_, process)| process.cmd().iter().any(|arg| arg.to_string_lossy().contains("--type=gpu-process"))).map(|(_, process)| process.memory()).sum(),
+        renderer_process_bytes: descendants.iter().filter(|(_, process)| process.cmd().iter().any(|arg| arg.to_string_lossy().contains("--type=renderer"))).map(|(_, process)| process.memory()).sum(),
         private_bytes: {
             #[cfg(target_os = "windows")]
             { let values: Vec<_> = descendants.iter().map(|(pid, _)| private_commit_bytes(pid.as_u32())).collect();
@@ -327,6 +331,8 @@ fn main() -> wry::Result<()> {
                         "resident": used.resident_bytes,
                         "host": used.host_bytes,
                         "private": used.private_bytes,
+                        "gpu": used.gpu_process_bytes,
+                        "renderers": used.renderer_process_bytes,
                         "processes": used.process_count
                     });
                     let _ = _sidebar.evaluate_script(&format!("window.updateMemory({payload})"));
