@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::sync::mpsc;
+use sysinfo::{Pid, ProcessesToUpdate, System};
 use tao::{
     dpi::{PhysicalPosition, PhysicalSize},
     event::{Event, WindowEvent},
@@ -47,22 +48,22 @@ fn page_rect(width: u32, height: u32) -> Rect {
     }
 }
 
-#[cfg(windows)]
-fn memory_stats() -> Option<(u64, u64)> {
-    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-    let mut status = MEMORYSTATUSEX {
-        dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
-        dwMemoryLoad: 0,
-        ullTotalPhys: 0,
-        ullAvailPhys: 0,
-        ullTotalPageFile: 0,
-        ullAvailPageFile: 0,
-        ullTotalVirtual: 0,
-        ullAvailVirtual: 0,
-        ullAvailExtendedVirtual: 0,
-    };
-    let success = unsafe { GlobalMemoryStatusEx(&mut status) };
-    (success != 0).then_some((status.ullTotalPhys - status.ullAvailPhys, status.ullTotalPhys))
+// Includes the browser host and its WebView2 child processes, excluding other apps.
+fn browser_memory_bytes(system: &mut System) -> u64 {
+    system.refresh_processes(ProcessesToUpdate::All, true);
+    let root = Pid::from_u32(std::process::id());
+    let processes = system.processes();
+    processes.iter().filter(|(pid, _)| {
+        let mut current = **pid;
+        for _ in 0..64 {
+            if current == root { return true; }
+            match processes.get(&current).and_then(|process| process.parent()) {
+                Some(parent) if parent != current => current = parent,
+                _ => break,
+            }
+        }
+        false
+    }).map(|(_, process)| process.memory()).sum()
 }
 
 fn main() -> wry::Result<()> {
@@ -75,6 +76,7 @@ fn main() -> wry::Result<()> {
 
     let size = window.inner_size();
     let (tx, rx) = mpsc::channel::<Command>();
+    let mut memory_system = System::new();
     let _sidebar = WebViewBuilder::new()
         .with_html(include_str!("../ui/sidebar.html"))
         .with_bounds(sidebar_rect(size.height))
@@ -109,11 +111,9 @@ fn main() -> wry::Result<()> {
                         Command::Reload => { let _ = page.evaluate_script("location.reload()"); }
                         Command::Home => { let _ = page.load_url(HOME); }
                         Command::Memory => {
-                            #[cfg(windows)]
-                            if let Some((used, total)) = memory_stats() {
-                                let js = format!("window.updateMemory({used}, {total})");
-                                let _ = _sidebar.evaluate_script(&js);
-                            }
+                            let used = browser_memory_bytes(&mut memory_system);
+                            let js = format!("window.updateMemory({used})");
+                            let _ = _sidebar.evaluate_script(&js);
                         }
                     }
                 }
