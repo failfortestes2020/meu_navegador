@@ -23,6 +23,11 @@ button:hover{background:#6de9df18;color:var(--accent);transform:translateY(-1px)
 .space{border:1px solid var(--edge);border-radius:15px;padding:13px;background:linear-gradient(125deg,#142537,#0b1421)}
 .space strong{display:block;font-size:12px;margin-bottom:5px}.space span{font-size:11px;color:var(--muted)}
 .tabs{flex:1;min-height:0;overflow:auto}
+.tab-head{display:flex;align-items:center;justify-content:space-between}
+.add-tab{font-size:20px;color:var(--accent);padding:4px 10px}
+.tab-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.tab-close{padding:4px 8px;font-size:16px;flex:none}
+.tab{border:1px solid transparent}
 .tab{width:100%;text-align:left;padding:12px 11px;margin:4px 0;display:flex;align-items:center;gap:11px;font-size:12px}
 .tab.active{background:#6de9df15;color:var(--text);border:1px solid #6de9df36}
 .dot{height:8px;width:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 12px var(--accent)}
@@ -45,13 +50,10 @@ button:hover{background:#6de9df18;color:var(--accent);transform:translateY(-1px)
 <div class="controls"><button title="Voltar" onclick="send('back')">←</button><button title="Avançar" onclick="send('forward')">→</button><button title="Atualizar" onclick="send('reload')">↻</button><button title="Início" onclick="send('home')">⌂</button></div>
 <div class="sub">ESPAÇO ATIVO</div>
 <div class="space"><strong>◈ Espaço pessoal</strong><span>Ambiente local · sessão experimental</span></div>
+<div class="tab-head"><div class="sub">ABAS ABERTAS</div><button class="add-tab" title="Nova aba" onclick="send('new_tab')">+</button></div>
+<div class="tabs" id="tab-list"></div>
 <div class="sub">ACESSO RÁPIDO</div>
-<div class="tabs">
-<button class="tab active" onclick="openSite('https://www.google.com')"><span class="dot"></span>Pesquisa</button>
-<button class="tab" onclick="openSite('https://github.com')">⌘ &nbsp; GitHub</button>
-<button class="tab" onclick="openSite('https://www.wikipedia.org')">◈ &nbsp; Wikipedia</button>
-<button class="tab" onclick="openSite('https://www.youtube.com')">▷ &nbsp; YouTube</button>
-</div>
+<div class="controls"><button title="GitHub" onclick="openSite('https://github.com')">⌘</button><button title="Wikipedia" onclick="openSite('https://www.wikipedia.org')">◈</button><button title="YouTube" onclick="openSite('https://www.youtube.com')">▷</button></div>
 <section class="memory" aria-label="Uso de RAM do navegador">
 <div class="memory-top"><span>◫ RAM DO NEXUS</span><span id="ram-percent">--%</span></div>
 <div class="memory-value" id="ram-value">Aguardando leitura...</div>
@@ -61,6 +63,40 @@ button:hover{background:#6de9df18;color:var(--accent);transform:translateY(-1px)
 <div class="footer"><span>PREVIEW 0.1</span><span class="pulse">● MOTOR ATIVO</span></div>
 </div>
 <script>
+window.renderTabs = function(state) {
+ const list = document.getElementById('tab-list');
+ list.replaceChildren();
+ for (const tab of state.tabs) {
+   const row = document.createElement('div');
+   row.className = 'tab' + (tab.id === state.active ? ' active' : '');
+   const select = document.createElement('button');
+   select.className = 'tab-name';
+   let label = tab.url;
+   try { label = new URL(tab.url).hostname.replace(/^www\\./, ''); } catch {}
+   select.textContent = '◈  ' + label;
+   select.title = tab.url;
+   select.onclick = () => send('switch_tab', {id:tab.id});
+   const close = document.createElement('button');
+   close.className = 'tab-close';
+   close.textContent = '×';
+   close.title = 'Fechar aba';
+   close.disabled = state.tabs.length === 1;
+   close.onclick = () => send('close_tab', {id:tab.id});
+   row.append(select, close);
+   list.append(row);
+   if (tab.id === state.active) document.getElementById('address').value = tab.url;
+ }
+};
+document.addEventListener('keydown', event => {
+ if (event.ctrlKey && event.key.toLowerCase() === 't') { event.preventDefault(); send('new_tab'); }
+ if (event.ctrlKey && event.key.toLowerCase() === 'w') {
+   const selected = document.querySelector('.tab.active .tab-close');
+   if (selected && !selected.disabled) { event.preventDefault(); selected.click(); }
+ }
+ if (event.ctrlKey && event.key.toLowerCase() === 'l') {
+   event.preventDefault(); document.getElementById('address').focus(); document.getElementById('address').select();
+ }
+});
 window.updateMemory = function(used) {
  if (!Number.isFinite(used) || used < 0) return;
  const mb = used / 1048576;
