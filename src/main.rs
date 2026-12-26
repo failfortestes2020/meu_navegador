@@ -202,7 +202,7 @@ fn main() -> wry::Result<()> {
                             }
                         }
                         Command::Home => {
-                            if let Some((_, address, view)) = tabs.iter_mut().find(|(id, _, _)| *id == active) {
+                            if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == active) {
                                 if tab.view.load_url(HOME).is_ok() {
                                     tab.url = HOME.into();
                                     tab.loading = true;
