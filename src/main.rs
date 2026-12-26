@@ -94,6 +94,41 @@ fn page_rect(width: u32, height: u32, sidebar_width: u32) -> Rect {
     }
 }
 
+
+// Windows private commit: unlike summed working sets, shared physical pages are
+// not charged to every process. This is committed private memory, not physical RAM.
+#[cfg(target_os = "windows")]
+fn private_commit_bytes(pid: u32) -> Option<u64> {
+    use std::ffi::c_void;
+    type Handle = *mut c_void;
+    #[repr(C)]
+    struct Counters {
+        cb: u32, page_fault_count: u32, peak_working_set_size: usize,
+        working_set_size: usize, quota_peak_paged_pool_usage: usize,
+        quota_paged_pool_usage: usize, quota_peak_non_paged_pool_usage: usize,
+        quota_non_paged_pool_usage: usize, pagefile_usage: usize,
+        peak_pagefile_usage: usize, private_usage: usize,
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
+        fn CloseHandle(handle: Handle) -> i32;
+    }
+    #[link(name = "psapi")]
+    extern "system" {
+        fn GetProcessMemoryInfo(process: Handle, counters: *mut Counters, size: u32) -> i32;
+    }
+    unsafe {
+        let handle = OpenProcess(0x1000 | 0x0400, 0, pid);
+        if handle.is_null() { return None; }
+        let mut counters: Counters = std::mem::zeroed();
+        counters.cb = std::mem::size_of::<Counters>() as u32;
+        let ok = GetProcessMemoryInfo(handle, &mut counters, counters.cb);
+        CloseHandle(handle);
+        if ok == 0 { None } else { Some(counters.private_usage as u64) }
+    }
+}
+
 // Resident memory (RSS/working set) is NOT private memory: shared pages can
 // be counted in multiple processes. Keep this explicit in the UI.
 #[derive(Clone, Copy)]
@@ -101,6 +136,7 @@ struct MemorySample {
     resident_bytes: u64,
     process_count: usize,
     host_bytes: u64,
+    private_bytes: Option<u64>,
 }
 
 fn browser_memory_sample(system: &mut System) -> MemorySample {
@@ -122,6 +158,13 @@ fn browser_memory_sample(system: &mut System) -> MemorySample {
         resident_bytes: descendants.iter().map(|(_, process)| process.memory()).sum(),
         process_count: descendants.len(),
         host_bytes: processes.get(&root).map(|process| process.memory()).unwrap_or(0),
+        private_bytes: {
+            #[cfg(target_os = "windows")]
+            { let values: Vec<_> = descendants.iter().map(|(pid, _)| private_commit_bytes(pid.as_u32())).collect();
+              if values.iter().all(Option::is_some) { Some(values.into_iter().flatten().sum()) } else { None } }
+            #[cfg(not(target_os = "windows"))]
+            { None }
+        },
     }
 }
 
@@ -283,6 +326,7 @@ fn main() -> wry::Result<()> {
                     let payload = serde_json::json!({
                         "resident": used.resident_bytes,
                         "host": used.host_bytes,
+                        "private": used.private_bytes,
                         "processes": used.process_count
                     });
                     let _ = _sidebar.evaluate_script(&format!("window.updateMemory({payload})"));
