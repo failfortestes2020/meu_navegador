@@ -168,6 +168,7 @@ fn main() -> wry::Result<()> {
     let float_proxy = navigation_proxy.clone();
     let _floating = WebViewBuilder::new()
         .with_html(include_str!("../ui/floating.html"))
+        .with_transparent(true)
         .with_bounds(Rect {
             position: PhysicalPosition::new(10, 12).into(),
             size: PhysicalSize::new(FLOAT_SIZE, FLOAT_SIZE).into(),
@@ -212,8 +213,7 @@ fn main() -> wry::Result<()> {
                     if width != sidebar_width {
                         sidebar_width = width;
                         let size = window.inner_size();
-                        let _ = _sidebar.set_bounds(sidebar_rect(sidebar_width, size.height));
-                        for tab in &tabs { let _ = tab.view.set_bounds(page_rect(size.width, size.height, sidebar_width)); }
+                        let _ = _sidebar.set_bounds(Rect { position: PhysicalPosition::new(sidebar_width as i32 - SIDEBAR as i32, 0).into(), size: PhysicalSize::new(SIDEBAR, size.height).into() });
                     }
                     if progress >= 1.0 { sidebar_animation = None; if !sidebar_open { let _ = _sidebar.set_visible(false); } }
                 }
