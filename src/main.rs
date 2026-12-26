@@ -26,6 +26,7 @@ enum Command {
     NewTab { value: Option<String> },
     SwitchTab { id: u64 },
     CloseTab { id: u64 },
+    TabNavigated { id: u64, url: String },
 }
 
 fn normalize_address(value: &str) -> String {
@@ -101,6 +102,8 @@ fn main() -> wry::Result<()> {
             thread::sleep(Duration::from_secs(5));
         }
     });
+    let navigation_tx = tx.clone();
+    let navigation_proxy = wake_proxy.clone();
     let _sidebar = WebViewBuilder::new()
         .with_html(include_str!("../ui/sidebar.html"))
         .with_bounds(sidebar_rect(size.height))
@@ -115,7 +118,15 @@ fn main() -> wry::Result<()> {
         })
         .build_as_child(&window)?;
 
+    let first_navigation_tx = navigation_tx.clone();
+    let first_navigation_proxy = navigation_proxy.clone();
     let page = WebViewBuilder::new()
+        .with_navigation_handler(move |url| {
+            if first_navigation_tx.send(Command::TabNavigated { id: 1, url }).is_ok() {
+                let _ = first_navigation_proxy.send_event(());
+            }
+            true
+        })
         .with_url(HOME)
         .with_bounds(page_rect(size.width, size.height))
         .build_as_child(&window)?;
@@ -178,14 +189,22 @@ fn main() -> wry::Result<()> {
                         }
                         Command::NewTab { value } => {
                             let address = value.as_deref().map(normalize_address).unwrap_or_else(|| HOME.into());
+                            let id = next_id;
+                            let tab_tx = navigation_tx.clone();
+                            let tab_proxy = navigation_proxy.clone();
                             match WebViewBuilder::new()
+                                .with_navigation_handler(move |url| {
+                                    if tab_tx.send(Command::TabNavigated { id, url }).is_ok() {
+                                        let _ = tab_proxy.send_event(());
+                                    }
+                                    true
+                                })
                                 .with_url(&address)
                                 .with_bounds(page_rect(window.inner_size().width, window.inner_size().height))
                                 .build_as_child(&window)
                             {
                                 Ok(view) => {
                                     for (_, _, old) in &tabs { let _ = old.set_visible(false); }
-                                    let id = next_id;
                                     next_id += 1;
                                     tabs.push((id, address, view));
                                     active = id;
@@ -214,6 +233,14 @@ fn main() -> wry::Result<()> {
                                     for (tab_id, _, view) in &tabs {
                                         let _ = view.set_visible(*tab_id == active);
                                     }
+                                    tab_sync_pending = true;
+                                }
+                            }
+                        }
+                        Command::TabNavigated { id, url } => {
+                            if let Some((_, current_url, _)) = tabs.iter_mut().find(|(tab_id, _, _)| *tab_id == id) {
+                                if *current_url != url {
+                                    *current_url = url;
                                     tab_sync_pending = true;
                                 }
                             }
