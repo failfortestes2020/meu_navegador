@@ -25,6 +25,7 @@ button:hover{background:#6de9df18;color:var(--accent);transform:translateY(-1px)
 .tabs{flex:1;min-height:0;overflow:auto}
 .tab-head{display:flex;align-items:center;justify-content:space-between}
 .add-tab{font-size:20px;color:var(--accent);padding:4px 10px}
+.tab-icon{width:17px;height:17px;object-fit:contain;flex:none}
 .tab-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
 .tab-close{padding:4px 8px;font-size:16px;flex:none}
 .tab{border:1px solid transparent}
@@ -73,7 +74,17 @@ window.renderTabs = function(state) {
    select.className = 'tab-name';
    let label = tab.url;
    try { label = new URL(tab.url).hostname.replace(/^www\\./, ''); } catch {}
-   select.textContent = '◈  ' + label;
+   const favicon = document.createElement('img');
+   favicon.className = 'tab-icon';
+   favicon.alt = '';
+   try {
+     const parsed = new URL(tab.url);
+     if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+       favicon.src = parsed.origin + '/favicon.ico';
+     }
+   } catch {}
+   favicon.onerror = () => { favicon.style.display = 'none'; };
+   select.textContent = label;
    select.title = tab.url;
    select.onclick = () => send('switch_tab', {id:tab.id});
    const close = document.createElement('button');
@@ -82,7 +93,7 @@ window.renderTabs = function(state) {
    close.title = 'Fechar aba';
    close.disabled = state.tabs.length === 1;
    close.onclick = () => send('close_tab', {id:tab.id});
-   row.append(select, close);
+   row.append(favicon, select, close);
    list.append(row);
    if (tab.id === state.active) document.getElementById('address').value = tab.url;
  }
@@ -108,7 +119,7 @@ window.updateMemory = function(used) {
  document.getElementById('ram-fill').title = 'Escala visual: 2 GB';
 };
 function send(type, extras={}){window.ipc.postMessage(JSON.stringify({type,...extras}))}
-function openSite(value){document.getElementById('address').value=value;send('navigate',{value})}
+function openSite(value){send('new_tab',{value})}
 document.getElementById('form').addEventListener('submit',e=>{e.preventDefault();send('navigate',{value:document.getElementById('address').value})});
 </script>
 </body>
