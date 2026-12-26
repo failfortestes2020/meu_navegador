@@ -52,21 +52,23 @@ button:hover{background:#6de9df18;color:var(--accent);transform:translateY(-1px)
 <button class="tab" onclick="openSite('https://www.youtube.com')">▷ &nbsp; YouTube</button>
 </div>
 <section class="memory" aria-label="Uso de RAM do sistema">
-<div class="memory-top"><span>◫ RAM DO SISTEMA</span><span id="ram-percent">--%</span></div>
+<div class="memory-top"><span>◫ RAM DO NEXUS</span><span id="ram-percent">--%</span></div>
 <div class="memory-value" id="ram-value">Aguardando leitura...</div>
-<div class="memory-track"><div class="memory-fill" id="ram-fill"></div></div>
-<div class="memory-caption">Memória física usada no Windows · atualiza a cada 3 s</div>
+<div class="memory-track" title="Escala de referência: 2 GB"><div class="memory-fill" id="ram-fill"></div></div>
+<div class="memory-caption">NEXUS + processos WebView2 · atualiza a cada 3 s</div>
 </section>
 <div class="footer"><span>PREVIEW 0.1</span><span class="pulse">● MOTOR ATIVO</span></div>
 </div>
 <script>
-window.updateMemory = function(used, total) {
- if (!Number.isFinite(used) || !Number.isFinite(total) || total <= 0) return;
- const gb = n => (n / 1073741824).toFixed(1).replace('.', ',');
- const pct = Math.max(0, Math.min(100, Math.round(used / total * 100)));
- document.getElementById('ram-value').textContent = gb(used) + ' / ' + gb(total) + ' GB';
- document.getElementById('ram-percent').textContent = pct + '%';
- document.getElementById('ram-fill').style.width = pct + '%';
+window.updateMemory = function(used) {
+ if (!Number.isFinite(used) || used < 0) return;
+ const mb = used / 1048576;
+ document.getElementById('ram-value').textContent = mb >= 1024
+   ? (mb / 1024).toFixed(2).replace('.', ',') + ' GB'
+   : Math.round(mb) + ' MB';
+ document.getElementById('ram-percent').textContent = 'EM USO';
+ document.getElementById('ram-fill').style.width = Math.min(100, mb / 2048 * 100) + '%';
+ document.getElementById('ram-fill').title = 'Escala visual: 2 GB';
 };
 setInterval(() => send('memory'), 3000);
 document.addEventListener('DOMContentLoaded', () => send('memory'));
