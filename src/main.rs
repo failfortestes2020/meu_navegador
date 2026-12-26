@@ -46,10 +46,6 @@ fn normalize_address(value: &str) -> String {
     format!("https://www.google.com/search?q={}", url::form_urlencoded::byte_serialize(value.as_bytes()).collect::<String>())
 }
 
-fn sidebar_rect(width: u32, height: u32) -> Rect {
-    Rect { position: PhysicalPosition::new(0, 0).into(), size: PhysicalSize::new(width, height).into() }
-}
-
 fn page_rect(width: u32, height: u32, sidebar_width: u32) -> Rect {
     Rect {
         position: PhysicalPosition::new(sidebar_width as i32, 0).into(),
