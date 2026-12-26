@@ -62,6 +62,24 @@ body.aqua-opening .shell>*:not(.logo){animation:aqua-content 520ms cubic-bezier(
 @keyframes aqua-content{0%{opacity:0;transform:translateY(14px);filter:blur(2px)}100%{opacity:1;transform:translateY(0);filter:blur(0)}}
 
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* Radial quick-launch wheel: eight independently selectable sectors. */
+.quick-launch{position:relative;margin:0 0 2px}
+.quick-toggle{width:100%;display:flex;align-items:center;justify-content:space-between;padding:12px 13px;border:1px solid #6de9df48;border-radius:13px;background:linear-gradient(110deg,#18334a,#102131);color:#e8f3ff;font-weight:700;letter-spacing:1.3px}
+.quick-toggle .quick-arrow{color:var(--accent);transition:transform .35s}
+.quick-launch.open .quick-arrow{transform:rotate(180deg)}
+.quick-stage{height:0;opacity:0;overflow:hidden;pointer-events:none;transition:height .5s cubic-bezier(.2,.85,.2,1),opacity .3s}
+.quick-launch.open .quick-stage{height:274px;opacity:1;pointer-events:auto}
+.quick-wheel{width:246px;height:246px;position:relative;margin:13px auto 0;border-radius:50%;border:2px solid #8bf9ee6b;background:repeating-conic-gradient(from -22.5deg,#1b344b 0deg 44.4deg,#42617a 44.4deg 45deg);box-shadow:0 0 35px #33e9d529,inset 0 0 35px #050d1b;transform:scale(.4) rotate(-90deg);opacity:0;transition:transform .56s cubic-bezier(.16,1,.3,1),opacity .3s}
+.quick-launch.open .quick-wheel{transform:scale(1) rotate(0);opacity:1}
+.quick-wheel::after{content:"";position:absolute;inset:74px;border:1px solid #6de9df88;border-radius:50%;background:radial-gradient(circle,#19354a,#091320);pointer-events:none;z-index:1;box-shadow:0 0 20px #03080d}
+.quick-center{position:absolute;inset:83px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:10px;letter-spacing:1px;color:#83f8e7;z-index:2;pointer-events:none}
+.quick-slot{position:absolute;width:56px;height:58px;left:calc(50% - 28px);top:calc(50% - 29px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:1px solid transparent;border-radius:13px;color:#d9e7f4;transform:rotate(var(--angle)) translateY(-88px) rotate(calc(-1 * var(--angle)));transition:background .2s,border-color .2s,filter .2s}
+.quick-slot:hover,.quick-slot:focus-visible{background:#6de9df38;border-color:#6de9df;filter:drop-shadow(0 0 9px #6de9df);transform:rotate(var(--angle)) translateY(-88px) rotate(calc(-1 * var(--angle))) scale(1.12)}
+.quick-slot img{width:26px;height:26px;object-fit:contain}
+.quick-slot span{font-size:9px;white-space:nowrap}
+.quick-tip{text-align:center;font-size:10px;color:var(--muted);margin-top:7px}
+@media(prefers-reduced-motion:reduce){.quick-wheel,.quick-stage{transition:none}}
 </style>
 </head>
 <body class="collapsed">
@@ -83,8 +101,12 @@ body.aqua-opening .shell>*:not(.logo){animation:aqua-content 520ms cubic-bezier(
 <div class="memory-caption" id="ad-domains">Nenhum domínio bloqueado ainda.</div>
 <div class="memory-caption">Ctrl+R: atualiza documento com URL renovada; não apaga todo o cache do WebView2.</div>
 </section>
-<div class="sub">ACESSO RÁPIDO</div>
-<div class="controls"><button title="GitHub" onclick="openSite('https://github.com')">⌘</button><button title="Wikipedia" onclick="openSite('https://www.wikipedia.org')">◈</button><button title="YouTube" onclick="openSite('https://www.youtube.com')">▷</button></div>
+<section class="quick-launch" id="quick-launch">
+<button class="quick-toggle" id="quick-toggle" type="button" aria-expanded="false" aria-controls="quick-stage" onclick="toggleQuickWheel()"><span>◉ ACESSO RÁPIDO</span><span class="quick-arrow">⌄</span></button>
+<div class="quick-stage" id="quick-stage" aria-hidden="true">
+<div class="quick-wheel" id="quick-wheel" role="group" aria-label="Roda de atalhos de sites"></div>
+<div class="quick-tip">Escolha um ícone para abrir uma nova aba</div>
+</div></section>
 <section class="memory" aria-label="Uso de RAM do navegador">
 <div class="memory-top"><span>◫ RAM DO TODIOX</span><span id="ram-percent">--%</span></div>
 <div class="memory-value" id="ram-value">Aguardando leitura...</div>
@@ -198,6 +220,42 @@ window.updateMemory = function(sample) {
  document.getElementById('ram-caption').textContent =
    sample.processes + ' processos · Rust: ' + Math.round(host) + ' MB · inclui memória compartilhada';
 };
+
+const quickSites = [
+ ['GitHub','https://github.com','github.com'],
+ ['YouTube','https://www.youtube.com','youtube.com'],
+ ['Wikipedia','https://www.wikipedia.org','wikipedia.org'],
+ ['Google','https://www.google.com','google.com'],
+ ['Reddit','https://www.reddit.com','reddit.com'],
+ ['Twitch','https://www.twitch.tv','twitch.tv'],
+ ['Instagram','https://www.instagram.com','instagram.com'],
+ ['Outlook','https://outlook.live.com','outlook.live.com']
+];
+const quickWheel = document.getElementById('quick-wheel');
+quickSites.forEach(([label, url, domain], index) => {
+ const button = document.createElement('button');
+ button.type = 'button';
+ button.className = 'quick-slot';
+ button.style.setProperty('--angle', (index * 45) + 'deg');
+ button.title = 'Abrir ' + label;
+ button.setAttribute('aria-label','Abrir ' + label + ' em nova aba');
+ const icon = document.createElement('img');
+ icon.alt = '';
+ icon.src = 'https://www.google.com/s2/favicons?domain=' + encodeURIComponent(domain) + '&sz=64';
+ icon.onerror = () => { icon.style.display='none'; };
+ const name = document.createElement('span');
+ name.textContent = label;
+ button.append(icon,name);
+ button.addEventListener('click', () => { openSite(url); toggleQuickWheel(false); });
+ quickWheel.appendChild(button);
+});
+function toggleQuickWheel(force) {
+ const container = document.getElementById('quick-launch');
+ const open = typeof force === 'boolean' ? force : !container.classList.contains('open');
+ container.classList.toggle('open',open);
+ document.getElementById('quick-toggle').setAttribute('aria-expanded',String(open));
+ document.getElementById('quick-stage').setAttribute('aria-hidden',String(!open));
+}
 function send(type, extras={}){window.ipc.postMessage(JSON.stringify({type,...extras}))}
 function openSite(value){send('new_tab',{value})}
 document.getElementById('form').addEventListener('submit',e=>{e.preventDefault();send('navigate',{value:document.getElementById('address').value})});
