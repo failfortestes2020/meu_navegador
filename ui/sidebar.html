@@ -7,7 +7,7 @@
 <style>
 :root{color-scheme:dark;--bg:#080c16;--panel:#111b2b;--edge:#24344a;--accent:#6de9df;--text:#e8f3ff;--muted:#8293aa}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 0 0,#17273b 0%,var(--bg) 64%);color:var(--text);font:13px 'Segoe UI Variable','Segoe UI',sans-serif;overflow:hidden}
-.shell{min-width:290px;height:100vh;padding:19px 15px;display:flex;flex-direction:column;gap:18px;border-right:1px solid var(--edge)}
+.shell{width:290px;height:100vh;padding:19px 15px;display:flex;flex-direction:column;gap:18px;border-right:1px solid var(--edge)}
 .logo{display:flex;align-items:center;gap:11px;padding:8px 9px;letter-spacing:3px;font-weight:700;font-size:15px}
 .orb{display:block;flex:none;width:25px;height:25px;border:1px solid #81f9e7;border-radius:9px;box-shadow:0 0 22px #36e4d466,inset 0 0 14px #3ce4d43b;transform:rotate(-18deg)}
 .logo-toggle{width:38px;height:38px;display:flex;align-items:center;justify-content:center;flex:none;padding:0;border:1px solid #6de9df44;background:#6de9df0b}
@@ -54,7 +54,7 @@ button:hover{background:#6de9df18;color:var(--accent);transform:translateY(-1px)
 </head>
 <body class="collapsed">
 <div class="shell">
-<div class="logo"><span class="orb"></span><span>N E X U S</span></div>
+<div class="logo"><button type="button" class="logo-toggle" title="Abrir ou fechar painel" aria-label="Alternar painel lateral" aria-expanded="false" onclick="send('toggle_sidebar')"><span class="orb"></span></button><span class="logo-text">T O D I O X</span></div>
 <div class="sub">NAVEGAÇÃO</div>
 <form class="address" id="form"><input id="address" placeholder="Buscar ou inserir endereço" autocomplete="off" spellcheck="false"><button class="go" title="Ir">↗</button></form>
 <div class="controls"><button title="Voltar" onclick="send('back')">←</button><button title="Avançar" onclick="send('forward')">→</button><button title="Atualizar" onclick="send('reload')">↻</button><button title="Início" onclick="send('home')">⌂</button></div>
