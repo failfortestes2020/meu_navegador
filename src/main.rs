@@ -192,13 +192,13 @@ fn main() -> wry::Result<()> {
                             }
                         }
                         Command::Forward => {
-                            if let Some((_, _, view)) = tabs.iter().find(|(id, _, _)| *id == active) {
-                                let _ = view.evaluate_script("history.forward()");
+                            if let Some(tab) = tabs.iter().find(|tab| tab.id == active) {
+                                let _ = tab.view.evaluate_script("history.forward()");
                             }
                         }
                         Command::Reload => {
-                            if let Some((_, _, view)) = tabs.iter().find(|(id, _, _)| *id == active) {
-                                let _ = view.evaluate_script("location.reload()");
+                            if let Some(tab) = tabs.iter().find(|tab| tab.id == active) {
+                                let _ = tab.view.evaluate_script("location.reload()");
                             }
                         }
                         Command::Home => {
