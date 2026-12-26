@@ -80,6 +80,7 @@ body.aqua-opening .shell>*:not(.logo){animation:aqua-content 520ms cubic-bezier(
 <section class="memory" aria-label="Uso de RAM do navegador">
 <div class="memory-top"><span>◫ RAM DO TODIOX</span><span id="ram-percent">--%</span></div>
 <div class="memory-value" id="ram-value">Aguardando leitura...</div>
+<div class="memory-caption" id="ram-private">Memória privada: calculando...</div>
 <div class="memory-track" title="Escala de referência: 2 GB"><div class="memory-fill" id="ram-fill"></div></div>
 <div class="memory-caption" id="ram-caption">Aguardando processos · atualiza a cada 5 s</div>
 </section>
@@ -167,6 +168,8 @@ window.updateMemory = function(sample) {
  document.getElementById('ram-value').textContent = mb >= 1024
    ? (mb / 1024).toFixed(2).replace('.', ',') + ' GB'
    : Math.round(mb) + ' MB';
+ const privateMb = typeof sample.private === 'number' ? sample.private / 1048576 : null;
+ document.getElementById('ram-private').textContent = privateMb === null ? 'Memória privada indisponível' : 'Memória privada comprometida: ' + (privateMb >= 1024 ? (privateMb/1024).toFixed(2).replace('.', ',') + ' GB' : Math.round(privateMb) + ' MB');
  document.getElementById('ram-percent').textContent = 'RESIDENTE';
  document.getElementById('ram-fill').style.width = Math.min(100, mb / 2048 * 100) + '%';
  document.getElementById('ram-caption').textContent =
