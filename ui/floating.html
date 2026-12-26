@@ -1,0 +1,16 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;user-select:none}
+body{display:grid;place-items:center;font-family:Segoe UI,sans-serif}
+button{width:42px;height:42px;border:1px solid #80f8eb99;border-radius:15px;background:linear-gradient(140deg,#142e42,#07121f);box-shadow:0 0 16px #4eead455,inset 0 0 12px #53f2e32b;cursor:grab;touch-action:none;display:grid;place-items:center}
+button:active{cursor:grabbing}
+.orb{width:25px;height:25px;border:1px solid #85ffed;border-radius:9px;transform:rotate(-18deg);box-shadow:0 0 14px #4eead466}
+</style></head><body><button id="float" title="Clique para abrir TODIOX; arraste para mover" aria-label="Abrir painel TODIOX"><span class="orb"></span></button>
+<script>
+const button=document.getElementById('float');
+let dragging=false,moved=false,lastX=0,lastY=0;
+function send(type,extra={}){window.ipc.postMessage(JSON.stringify({type,...extra}));}
+button.addEventListener('pointerdown',e=>{if(e.button!==0)return;dragging=true;moved=false;lastX=e.screenX;lastY=e.screenY;button.setPointerCapture(e.pointerId);});
+button.addEventListener('pointermove',e=>{if(!dragging)return;const dx=Math.round(e.screenX-lastX),dy=Math.round(e.screenY-lastY);if(dx||dy){moved=true;lastX=e.screenX;lastY=e.screenY;send('move_float',{dx,dy});}});
+button.addEventListener('pointerup',e=>{if(!dragging)return;dragging=false;if(!moved)send('toggle_sidebar');});
+button.addEventListener('pointercancel',()=>{dragging=false;});
+</script></body></html>
