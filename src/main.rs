@@ -23,6 +23,9 @@ enum Command {
     Reload,
     Home,
     Memory,
+    NewTab { value: Option<String> },
+    SwitchTab { id: u64 },
+    CloseTab { id: u64 },
 }
 
 fn normalize_address(value: &str) -> String {
@@ -66,6 +69,15 @@ fn browser_memory_bytes(system: &mut System) -> u64 {
     }).map(|(_, process)| process.memory()).sum()
 }
 
+fn sync_tabs(sidebar: &wry::WebView, tabs: &[(u64, String, wry::WebView)], active: u64) {
+    let items: Vec<_> = tabs.iter().map(|(id, address, _)| {
+        serde_json::json!({"id": id, "url": address})
+    }).collect();
+    let payload = serde_json::json!({"tabs": items, "active": active});
+    let script = format!("window.renderTabs({payload})");
+    let _ = sidebar.evaluate_script(&script);
+}
+
 fn main() -> wry::Result<()> {
     let event_loop = EventLoop::new();
     let window = WindowBuilder::new()
@@ -93,6 +105,11 @@ fn main() -> wry::Result<()> {
         .with_bounds(page_rect(size.width, size.height))
         .build_as_child(&window)?;
 
+    let mut tabs = vec![(1u64, HOME.to_string(), page)];
+    let mut active = 1u64;
+    let mut next_id = 2u64;
+    let mut tab_sync_pending = true;
+
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
@@ -101,16 +118,85 @@ fn main() -> wry::Result<()> {
             }
             Event::WindowEvent { event: WindowEvent::Resized(size), .. } => {
                 let _ = _sidebar.set_bounds(sidebar_rect(size.height));
-                let _ = page.set_bounds(page_rect(size.width, size.height));
+                for (_, _, tab) in &tabs { let _ = tab.set_bounds(page_rect(size.width, size.height)); }
             }
             Event::MainEventsCleared => {
                 while let Ok(command) = rx.try_recv() {
                     match command {
-                        Command::Navigate { value } => { let _ = page.load_url(&normalize_address(&value)); }
-                        Command::Back => { let _ = page.evaluate_script("history.back()"); }
-                        Command::Forward => { let _ = page.evaluate_script("history.forward()"); }
-                        Command::Reload => { let _ = page.evaluate_script("location.reload()"); }
-                        Command::Home => { let _ = page.load_url(HOME); }
+                        Command::Navigate { value } => {
+                            let address = normalize_address(&value);
+                            if let Some((_, current_url, view)) = tabs.iter_mut().find(|(id, _, _)| *id == active) {
+                                if view.load_url(&address).is_ok() {
+                                    *current_url = address;
+                                    tab_sync_pending = true;
+                                }
+                            }
+                        }
+                        Command::Back => {
+                            if let Some((_, _, view)) = tabs.iter().find(|(id, _, _)| *id == active) {
+                                let _ = view.evaluate_script("history.back()");
+                            }
+                        }
+                        Command::Forward => {
+                            if let Some((_, _, view)) = tabs.iter().find(|(id, _, _)| *id == active) {
+                                let _ = view.evaluate_script("history.forward()");
+                            }
+                        }
+                        Command::Reload => {
+                            if let Some((_, _, view)) = tabs.iter().find(|(id, _, _)| *id == active) {
+                                let _ = view.evaluate_script("location.reload()");
+                            }
+                        }
+                        Command::Home => {
+                            if let Some((_, address, view)) = tabs.iter_mut().find(|(id, _, _)| *id == active) {
+                                if view.load_url(HOME).is_ok() {
+                                    *address = HOME.into();
+                                    tab_sync_pending = true;
+                                }
+                            }
+                        }
+                        Command::NewTab { value } => {
+                            let address = value.as_deref().map(normalize_address).unwrap_or_else(|| HOME.into());
+                            match WebViewBuilder::new()
+                                .with_url(&address)
+                                .with_bounds(page_rect(window.inner_size().width, window.inner_size().height))
+                                .build_as_child(&window)
+                            {
+                                Ok(view) => {
+                                    for (_, _, old) in &tabs { let _ = old.set_visible(false); }
+                                    let id = next_id;
+                                    next_id += 1;
+                                    tabs.push((id, address, view));
+                                    active = id;
+                                    tab_sync_pending = true;
+                                }
+                                Err(err) => eprintln!("Erro ao criar aba: {err}"),
+                            }
+                        }
+                        Command::SwitchTab { id } => {
+                            if tabs.iter().any(|(tab_id, _, _)| *tab_id == id) {
+                                for (tab_id, _, view) in &tabs {
+                                    let _ = view.set_visible(*tab_id == id);
+                                }
+                                active = id;
+                                tab_sync_pending = true;
+                            }
+                        }
+                        Command::CloseTab { id } => {
+                            if tabs.len() > 1 {
+                                if let Some(index) = tabs.iter().position(|(tab_id, _, _)| *tab_id == id) {
+                                    let (_, _, closed) = tabs.remove(index);
+                                    drop(closed);
+                                    if active == id {
+                                        active = tabs[index.saturating_sub(1).min(tabs.len() - 1)].0;
+                                    }
+                                    for (tab_id, _, view) in &tabs {
+                                        let _ = view.set_visible(*tab_id == active);
+                                    }
+                                    tab_sync_pending = true;
+                                }
+                            }
+                        }
                         Command::Memory => {
                             if last_memory_read.elapsed() >= Duration::from_secs(5) {
                                 let used = browser_memory_bytes(&mut memory_system);
@@ -120,6 +206,10 @@ fn main() -> wry::Result<()> {
                             }
                         }
                     }
+                }
+                if tab_sync_pending {
+                    sync_tabs(&_sidebar, &tabs, active);
+                    tab_sync_pending = false;
                 }
             }
             _ => {}
