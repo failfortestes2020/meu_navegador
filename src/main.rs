@@ -5,7 +5,7 @@ use sysinfo::{Pid, ProcessesToUpdate, System};
 use tao::{
     dpi::{PhysicalPosition, PhysicalSize},
     event::{Event, WindowEvent},
-    event_loop::{ControlFlow, EventLoop},
+    event_loop::{ControlFlow, EventLoopBuilder},
     window::WindowBuilder,
 };
 use wry::{Rect, WebViewBuilder};
@@ -79,7 +79,7 @@ fn sync_tabs(sidebar: &wry::WebView, tabs: &[(u64, String, wry::WebView)], activ
 }
 
 fn main() -> wry::Result<()> {
-    let event_loop = EventLoop::new();
+    let event_loop = EventLoopBuilder::<()>::with_user_event().build();
     let window = WindowBuilder::new()
         .with_title("NEXUS | Experimental Browser")
         .with_inner_size(tao::dpi::LogicalSize::new(1380.0, 860.0))
@@ -88,6 +88,7 @@ fn main() -> wry::Result<()> {
 
     let size = window.inner_size();
     let (tx, rx) = mpsc::channel::<Command>();
+    let wake_proxy = event_loop.create_proxy();
     let mut memory_system = System::new();
     let mut last_memory_read = Instant::now() - Duration::from_secs(10);
     let _sidebar = WebViewBuilder::new()
@@ -95,7 +96,11 @@ fn main() -> wry::Result<()> {
         .with_bounds(sidebar_rect(size.height))
         .with_ipc_handler(move |message| {
             if let Ok(command) = serde_json::from_str::<Command>(message.body()) {
-                let _ = tx.send(command);
+                if tx.send(command).is_ok() {
+                    // Wake the native event loop immediately instead of waiting
+                    // for a resize, mouse event, or another Windows message.
+                    let _ = wake_proxy.send_event(());
+                }
             }
         })
         .build_as_child(&window)?;
