@@ -105,6 +105,19 @@ fn sync_tabs(sidebar: &wry::WebView, tabs: &[BrowserTab], active: u64) {
     let _ = sidebar.evaluate_script(&script);
 }
 
+fn build_floating(window: &tao::window::Window, tx: mpsc::Sender<Command>, proxy: tao::event_loop::EventLoopProxy<()>, x: i32, y: i32) -> wry::Result<wry::WebView> {
+    WebViewBuilder::new()
+        .with_html(include_str!("../ui/floating.html"))
+        .with_transparent(true)
+        .with_bounds(Rect { position: PhysicalPosition::new(x, y).into(), size: PhysicalSize::new(FLOAT_SIZE, FLOAT_SIZE).into() })
+        .with_ipc_handler(move |message| {
+            if let Ok(command) = serde_json::from_str::<Command>(message.body()) {
+                if tx.send(command).is_ok() { let _ = proxy.send_event(()); }
+            }
+        })
+        .build_as_child(window)
+}
+
 fn main() -> wry::Result<()> {
     let event_loop = EventLoopBuilder::<()>::with_user_event().build();
     let window = WindowBuilder::new()
@@ -163,22 +176,8 @@ fn main() -> wry::Result<()> {
         .build_as_child(&window)?;
     let _ = _sidebar.set_visible(false);
 
-    // Separate always-on-top-in-child-order WebView: no reserved sidebar strip.
-    let float_tx = navigation_tx.clone();
-    let float_proxy = navigation_proxy.clone();
-    let _floating = WebViewBuilder::new()
-        .with_html(include_str!("../ui/floating.html"))
-        .with_transparent(true)
-        .with_bounds(Rect {
-            position: PhysicalPosition::new(10, 12).into(),
-            size: PhysicalSize::new(FLOAT_SIZE, FLOAT_SIZE).into(),
-        })
-        .with_ipc_handler(move |message| {
-            if let Ok(command) = serde_json::from_str::<Command>(message.body()) {
-                if float_tx.send(command).is_ok() { let _ = float_proxy.send_event(()); }
-            }
-        })
-        .build_as_child(&window)?;
+    // The launcher is created last so it overlays all page child windows.
+    let mut floating = build_floating(&window, navigation_tx.clone(), navigation_proxy.clone(), 10, 12)?;
     let mut float_x: i32 = 10;
     let mut float_y: i32 = 12;
     let mut tabs = vec![BrowserTab {
@@ -202,7 +201,7 @@ fn main() -> wry::Result<()> {
                 let _ = _sidebar.set_bounds(Rect { position: PhysicalPosition::new(sidebar_width as i32 - SIDEBAR as i32, 0).into(), size: PhysicalSize::new(SIDEBAR, size.height).into() });
                 float_x = float_x.clamp(0, size.width.saturating_sub(FLOAT_SIZE) as i32);
                 float_y = float_y.clamp(0, size.height.saturating_sub(FLOAT_SIZE) as i32);
-                let _ = _floating.set_bounds(Rect { position: PhysicalPosition::new(float_x, float_y).into(), size: PhysicalSize::new(FLOAT_SIZE, FLOAT_SIZE).into() });
+                let _ = floating.set_bounds(Rect { position: PhysicalPosition::new(float_x, float_y).into(), size: PhysicalSize::new(FLOAT_SIZE, FLOAT_SIZE).into() });
                 for tab in &tabs { let _ = tab.view.set_bounds(page_rect(size.width, size.height, 0)); }
             }
             Event::MainEventsCleared => {
@@ -240,7 +239,7 @@ fn main() -> wry::Result<()> {
                             let size = window.inner_size();
                             float_x = (float_x.saturating_add(dx)).clamp(0, size.width.saturating_sub(FLOAT_SIZE) as i32);
                             float_y = (float_y.saturating_add(dy)).clamp(0, size.height.saturating_sub(FLOAT_SIZE) as i32);
-                            let _ = _floating.set_bounds(Rect { position: PhysicalPosition::new(float_x, float_y).into(), size: PhysicalSize::new(FLOAT_SIZE, FLOAT_SIZE).into() });
+                            let _ = floating.set_bounds(Rect { position: PhysicalPosition::new(float_x, float_y).into(), size: PhysicalSize::new(FLOAT_SIZE, FLOAT_SIZE).into() });
                         }
                         Command::Navigate { value } => {
                             let address = normalize_address(&value);
@@ -306,6 +305,12 @@ fn main() -> wry::Result<()> {
                                     next_id += 1;
                                     tabs.push(BrowserTab { id, url: address, view, loading: true, last_active: Instant::now() });
                                     active = id;
+                                    // New WebView2 child windows cover earlier siblings. Recreate
+                                    // the tiny launcher last to restore native child z-order.
+                                    match build_floating(&window, navigation_tx.clone(), navigation_proxy.clone(), float_x, float_y) {
+                                        Ok(new_float) => { floating = new_float; }
+                                        Err(err) => eprintln!("Erro ao restaurar botao flutuante: {err}"),
+                                    }
                                     tab_sync_pending = true;
                                 }
                                 Err(err) => eprintln!("Erro ao criar aba: {err}"),
