@@ -23,6 +23,6 @@ cargo build --release
 
 Implementados no código: janela, painel lateral, endereço e pesquisa, botões voltar/avançar/atualizar e atalhos para sites.
 
-**Ainda não implementados:** múltiplas abas reais, perfis isolados, favoritos persistentes, downloads próprios e personalização avançada.
+**Implementados no código:** múltiplas abas WebView2, atualização de URL após carregamento, favicon básico e leitura de RAM em thread separada.\n\n**Ainda não implementados:** suspensão/descarte seguro de abas inativas, perfis isolados, favoritos persistentes, downloads próprios e personalização avançada.
 
-**Atenção:** código inicial ainda não compilado/testado no Windows; pode exigir ajustes de API de Wry/Tao. Não use como navegador principal.
+**Atenção:** alterações recentes ainda precisam de compilação e teste no Windows; podem exigir ajustes de API de Wry/Tao. Não use como navegador principal.
