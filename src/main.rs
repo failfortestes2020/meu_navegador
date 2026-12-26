@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::{sync::mpsc, thread, time::Duration};
+use std::{sync::mpsc, thread, time::{Duration, Instant}};
 use sysinfo::{Pid, ProcessesToUpdate, System};
 use tao::{
     dpi::{PhysicalPosition, PhysicalSize},
@@ -27,6 +27,7 @@ enum Command {
     SwitchTab { id: u64 },
     CloseTab { id: u64 },
     TabNavigated { id: u64, url: String },
+    TabLoaded { id: u64, url: String },
 }
 
 fn normalize_address(value: &str) -> String {
@@ -70,9 +71,17 @@ fn browser_memory_bytes(system: &mut System) -> u64 {
     }).map(|(_, process)| process.memory()).sum()
 }
 
-fn sync_tabs(sidebar: &wry::WebView, tabs: &[(u64, String, wry::WebView)], active: u64) {
-    let items: Vec<_> = tabs.iter().map(|(id, address, _)| {
-        serde_json::json!({"id": id, "url": address})
+struct BrowserTab {
+    id: u64,
+    url: String,
+    view: wry::WebView,
+    loading: bool,
+    last_active: Instant,
+}
+
+fn sync_tabs(sidebar: &wry::WebView, tabs: &[BrowserTab], active: u64) {
+    let items: Vec<_> = tabs.iter().map(|tab| {
+        serde_json::json!({"id": tab.id, "url": tab.url, "loading": tab.loading})
     }).collect();
     let payload = serde_json::json!({"tabs": items, "active": active});
     let script = format!("window.renderTabs({payload})");
@@ -120,7 +129,16 @@ fn main() -> wry::Result<()> {
 
     let first_navigation_tx = navigation_tx.clone();
     let first_navigation_proxy = navigation_proxy.clone();
+    let first_loaded_tx = navigation_tx.clone();
+    let first_loaded_proxy = navigation_proxy.clone();
     let page = WebViewBuilder::new()
+        .with_on_page_load_handler(move |event, url| {
+            if matches!(event, wry::PageLoadEvent::Finished) {
+                if first_loaded_tx.send(Command::TabLoaded { id: 1, url }).is_ok() {
+                    let _ = first_loaded_proxy.send_event(());
+                }
+            }
+        })
         .with_navigation_handler(move |url| {
             if first_navigation_tx.send(Command::TabNavigated { id: 1, url }).is_ok() {
                 let _ = first_navigation_proxy.send_event(());
@@ -131,7 +149,10 @@ fn main() -> wry::Result<()> {
         .with_bounds(page_rect(size.width, size.height))
         .build_as_child(&window)?;
 
-    let mut tabs = vec![(1u64, HOME.to_string(), page)];
+    let mut tabs = vec![BrowserTab {
+        id: 1, url: HOME.to_string(), view: page, loading: true,
+        last_active: Instant::now(),
+    }];
     let mut active = 1u64;
     let mut next_id = 2u64;
     let mut tab_sync_pending = true;
@@ -144,7 +165,7 @@ fn main() -> wry::Result<()> {
             }
             Event::WindowEvent { event: WindowEvent::Resized(size), .. } => {
                 let _ = _sidebar.set_bounds(sidebar_rect(size.height));
-                for (_, _, tab) in &tabs { let _ = tab.set_bounds(page_rect(size.width, size.height)); }
+                for tab in &tabs { let _ = tab.view.set_bounds(page_rect(size.width, size.height)); }
             }
             Event::MainEventsCleared => {
                 // Only the newest sample matters; never block navigation on RAM scanning.
@@ -157,16 +178,17 @@ fn main() -> wry::Result<()> {
                     match command {
                         Command::Navigate { value } => {
                             let address = normalize_address(&value);
-                            if let Some((_, current_url, view)) = tabs.iter_mut().find(|(id, _, _)| *id == active) {
-                                if view.load_url(&address).is_ok() {
-                                    *current_url = address;
+                            if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == active) {
+                                if tab.view.load_url(&address).is_ok() {
+                                    tab.url = address;
+                                    tab.loading = true;
                                     tab_sync_pending = true;
                                 }
                             }
                         }
                         Command::Back => {
-                            if let Some((_, _, view)) = tabs.iter().find(|(id, _, _)| *id == active) {
-                                let _ = view.evaluate_script("history.back()");
+                            if let Some(tab) = tabs.iter().find(|tab| tab.id == active) {
+                                let _ = tab.view.evaluate_script("history.back()");
                             }
                         }
                         Command::Forward => {
@@ -181,8 +203,9 @@ fn main() -> wry::Result<()> {
                         }
                         Command::Home => {
                             if let Some((_, address, view)) = tabs.iter_mut().find(|(id, _, _)| *id == active) {
-                                if view.load_url(HOME).is_ok() {
-                                    *address = HOME.into();
+                                if tab.view.load_url(HOME).is_ok() {
+                                    tab.url = HOME.into();
+                                    tab.loading = true;
                                     tab_sync_pending = true;
                                 }
                             }
@@ -192,7 +215,16 @@ fn main() -> wry::Result<()> {
                             let id = next_id;
                             let tab_tx = navigation_tx.clone();
                             let tab_proxy = navigation_proxy.clone();
+                            let loaded_tx = navigation_tx.clone();
+                            let loaded_proxy = navigation_proxy.clone();
                             match WebViewBuilder::new()
+                                .with_on_page_load_handler(move |event, url| {
+                                    if matches!(event, wry::PageLoadEvent::Finished) {
+                                        if loaded_tx.send(Command::TabLoaded { id, url }).is_ok() {
+                                            let _ = loaded_proxy.send_event(());
+                                        }
+                                    }
+                                })
                                 .with_navigation_handler(move |url| {
                                     if tab_tx.send(Command::TabNavigated { id, url }).is_ok() {
                                         let _ = tab_proxy.send_event(());
@@ -204,9 +236,9 @@ fn main() -> wry::Result<()> {
                                 .build_as_child(&window)
                             {
                                 Ok(view) => {
-                                    for (_, _, old) in &tabs { let _ = old.set_visible(false); }
+                                    for old in &tabs { let _ = old.view.set_visible(false); }
                                     next_id += 1;
-                                    tabs.push((id, address, view));
+                                    tabs.push(BrowserTab { id, url: address, view, loading: true, last_active: Instant::now() });
                                     active = id;
                                     tab_sync_pending = true;
                                 }
@@ -214,33 +246,44 @@ fn main() -> wry::Result<()> {
                             }
                         }
                         Command::SwitchTab { id } => {
-                            if tabs.iter().any(|(tab_id, _, _)| *tab_id == id) {
-                                for (tab_id, _, view) in &tabs {
-                                    let _ = view.set_visible(*tab_id == id);
+                            if tabs.iter().any(|tab| tab.id == id) {
+                                for tab in &tabs {
+                                    let _ = tab.view.set_visible(tab.id == id);
                                 }
                                 active = id;
+                                if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == id) { tab.last_active = Instant::now(); }
                                 tab_sync_pending = true;
                             }
                         }
                         Command::CloseTab { id } => {
                             if tabs.len() > 1 {
-                                if let Some(index) = tabs.iter().position(|(tab_id, _, _)| *tab_id == id) {
-                                    let (_, _, closed) = tabs.remove(index);
+                                if let Some(index) = tabs.iter().position(|tab| tab.id == id) {
+                                    let closed = tabs.remove(index);
                                     drop(closed);
                                     if active == id {
-                                        active = tabs[index.saturating_sub(1).min(tabs.len() - 1)].0;
+                                        active = tabs[index.saturating_sub(1).min(tabs.len() - 1)].id;
                                     }
-                                    for (tab_id, _, view) in &tabs {
-                                        let _ = view.set_visible(*tab_id == active);
+                                    for tab in &tabs {
+                                        let _ = tab.view.set_visible(tab.id == active);
                                     }
                                     tab_sync_pending = true;
                                 }
                             }
                         }
                         Command::TabNavigated { id, url } => {
-                            if let Some((_, current_url, _)) = tabs.iter_mut().find(|(tab_id, _, _)| *tab_id == id) {
-                                if *current_url != url {
-                                    *current_url = url;
+                            if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == id) {
+                                if tab.url != url || !tab.loading {
+                                    tab.url = url;
+                                    tab.loading = true;
+                                    tab_sync_pending = true;
+                                }
+                            }
+                        }
+                        Command::TabLoaded { id, url } => {
+                            if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == id) {
+                                if tab.url != url || tab.loading {
+                                    tab.url = url;
+                                    tab.loading = false;
                                     tab_sync_pending = true;
                                 }
                             }
