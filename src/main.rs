@@ -32,6 +32,8 @@ enum Command {
     NewTab { value: Option<String> },
     SwitchTab { id: u64 },
     CloseTab { id: u64 },
+    SuspendTab { id: u64 },
+    SetEcoMode { enabled: bool },
     TabNavigated { id: u64, url: String },
     TabLoaded { id: u64, url: String },
 }
@@ -129,11 +131,12 @@ struct BrowserTab {
     view: wry::WebView,
     loading: bool,
     last_active: Instant,
+    suspended: bool,
 }
 
 fn sync_tabs(sidebar: &wry::WebView, tabs: &[BrowserTab], active: u64) {
     let items: Vec<_> = tabs.iter().map(|tab| {
-        serde_json::json!({"id": tab.id, "url": tab.url, "loading": tab.loading, "inactive_seconds": if tab.id == active { 0 } else { tab.last_active.elapsed().as_secs() }})
+        serde_json::json!({"id": tab.id, "url": tab.url, "loading": tab.loading, "inactive_seconds": if tab.id == active { 0 } else { tab.last_active.elapsed().as_secs() }, "suspended": tab.suspended})
     }).collect();
     let payload = serde_json::json!({"tabs": items, "active": active});
     let script = format!("window.renderTabs({payload})");
@@ -217,13 +220,15 @@ fn main() -> wry::Result<()> {
     let mut float_y: i32 = 12;
     let mut tabs = vec![BrowserTab {
         id: 1, url: HOME.to_string(), view: page, loading: true,
-        last_active: Instant::now(),
+        last_active: Instant::now(), suspended: false,
     }];
     let mut active = 1u64;
     let mut next_id = 2u64;
     let mut tab_sync_pending = true;
     let mut sidebar_width = COLLAPSED;
     let mut sidebar_open = false;
+    let mut eco_mode = false;
+    let mut last_eco_check = Instant::now();
     let mut sidebar_animation: Option<(Instant, u32, u32)> = None;
     let mut launcher_raise_at: Option<Instant> = Some(Instant::now() + Duration::from_millis(200));
 
@@ -261,6 +266,15 @@ fn main() -> wry::Result<()> {
                         }
                     }
                     if progress >= 1.0 { sidebar_animation = None; if !sidebar_open { let _ = _sidebar.set_visible(false); } }
+                }
+                // Eco mode is opt-in. Suspend inactive pages after 10 minutes; never suspend the active tab.
+                if eco_mode && last_eco_check.elapsed() >= Duration::from_secs(30) {
+                    last_eco_check = Instant::now();
+                    for tab in &mut tabs {
+                        if tab.id != active && !tab.suspended && tab.last_active.elapsed() >= Duration::from_secs(600) {
+                            if tab.view.load_url("about:blank").is_ok() { tab.suspended = true; tab.loading = false; tab_sync_pending = true; }
+                        }
+                    }
                 }
                 // Only the newest sample matters; never block navigation on RAM scanning.
                 let mut latest_memory = None;
@@ -353,7 +367,7 @@ fn main() -> wry::Result<()> {
                                 Ok(view) => {
                                     for old in &tabs { let _ = old.view.set_visible(false); }
                                     next_id += 1;
-                                    tabs.push(BrowserTab { id, url: address, view, loading: true, last_active: Instant::now() });
+                                    tabs.push(BrowserTab { id, url: address, view, loading: true, last_active: Instant::now(), suspended: false });
                                     active = id;
                                     launcher_raise_at = Some(Instant::now() + Duration::from_millis(180));
                                     tab_sync_pending = true;
@@ -367,9 +381,21 @@ fn main() -> wry::Result<()> {
                                     let _ = tab.view.set_visible(tab.id == id);
                                 }
                                 active = id;
+                                if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == id) {
+                                    if tab.suspended { tab.suspended = false; let _ = tab.view.load_url(&tab.url); tab.loading = true; }
+                                }
                                 launcher_raise_at = Some(Instant::now() + Duration::from_millis(120));
                                 if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == id) { tab.last_active = Instant::now(); }
                                 tab_sync_pending = true;
+                            }
+                        }
+                        Command::SetEcoMode { enabled } => {
+                            eco_mode = enabled;
+                            let _ = _sidebar.evaluate_script(&format!("window.setEcoMode({enabled})"));
+                        }
+                        Command::SuspendTab { id } => {
+                            if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == id && tab.id != active && !tab.suspended) {
+                                if tab.view.load_url("about:blank").is_ok() { tab.suspended = true; tab.loading = false; tab_sync_pending = true; }
                             }
                         }
                         Command::CloseTab { id } => {
@@ -380,8 +406,9 @@ fn main() -> wry::Result<()> {
                                     if active == id {
                                         active = tabs[index.saturating_sub(1).min(tabs.len() - 1)].id;
                                     }
-                                    for tab in &tabs {
+                                    for tab in &mut tabs {
                                         let _ = tab.view.set_visible(tab.id == active);
+                                        if tab.id == active && tab.suspended { tab.suspended = false; let _ = tab.view.load_url(&tab.url); tab.loading = true; }
                                     }
                                     tab_sync_pending = true;
                                 }
@@ -390,6 +417,7 @@ fn main() -> wry::Result<()> {
                         Command::TabNavigated { id, url } => {
                             if id == active { launcher_raise_at = Some(Instant::now() + Duration::from_millis(160)); }
                             if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == id) {
+                                if tab.suspended { continue; }
                                 if tab.url != url || !tab.loading {
                                     tab.url = url;
                                     tab.loading = true;
@@ -400,6 +428,7 @@ fn main() -> wry::Result<()> {
                         Command::TabLoaded { id, url } => {
                             if id == active { launcher_raise_at = Some(Instant::now() + Duration::from_millis(160)); }
                             if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == id) {
+                                if tab.suspended { continue; }
                                 if tab.url != url || tab.loading {
                                     tab.url = url;
                                     tab.loading = false;
