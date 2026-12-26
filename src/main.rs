@@ -78,17 +78,7 @@ fn main() -> wry::Result<()> {
     let (tx, rx) = mpsc::channel::<Command>();
     let mut memory_system = System::new();
     let mut last_memory_read = Instant::now() - Duration::from_secs(10);
-    // A shared WebView2 user-data directory allows the shell and page to
-    // reuse the same browser environment/process pool instead of isolating them.
-    let data_directory = std::env::var_os("LOCALAPPDATA")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("NexusBrowser")
-        .join("WebView2");
-    std::fs::create_dir_all(&data_directory)
-        .expect("Não foi possível preparar o perfil WebView2");
     let _sidebar = WebViewBuilder::new()
-        .with_data_directory(&data_directory)
         .with_html(include_str!("../ui/sidebar.html"))
         .with_bounds(sidebar_rect(size.height))
         .with_ipc_handler(move |message| {
@@ -99,7 +89,6 @@ fn main() -> wry::Result<()> {
         .build_as_child(&window)?;
 
     let page = WebViewBuilder::new()
-        .with_data_directory(&data_directory)
         .with_url(HOME)
         .with_bounds(page_rect(size.width, size.height))
         .build_as_child(&window)?;
