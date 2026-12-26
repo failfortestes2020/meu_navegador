@@ -173,7 +173,7 @@ fn main() -> wry::Result<()> {
     let _ = _sidebar.set_visible(false);
 
     // The launcher is created last so it overlays all page child windows.
-    let mut floating = build_floating(&window, navigation_tx.clone(), navigation_proxy.clone(), 10, 12)?;
+    let floating = build_floating(&window, navigation_tx.clone(), navigation_proxy.clone(), 10, 12)?;
     let mut float_x: i32 = 10;
     let mut float_y: i32 = 12;
     let mut tabs = vec![BrowserTab {
