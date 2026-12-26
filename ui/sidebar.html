@@ -75,6 +75,7 @@ body.aqua-opening .shell>*:not(.logo){animation:aqua-content 520ms cubic-bezier(
 <div class="tab-head"><div class="sub">ABAS ABERTAS</div><button class="add-tab" title="Nova aba" onclick="send('new_tab')">+</button></div>
 <div class="tabs" id="tab-list"></div>
 <div class="eco"><label><input type="checkbox" id="eco-mode"> Modo econômico</label><small>Suspende abas inativas após 10 min. Ao voltar, a página recarrega.</small></div>
+<div class="eco"><label><input type="checkbox" id="ad-block"> Bloquear anúncios</label><small>Bloqueio básico de anúncios conhecidos e elementos publicitários. Pode afetar alguns sites. Desativado por padrão.</small></div>
 <div class="sub">ACESSO RÁPIDO</div>
 <div class="controls"><button title="GitHub" onclick="openSite('https://github.com')">⌘</button><button title="Wikipedia" onclick="openSite('https://www.wikipedia.org')">◈</button><button title="YouTube" onclick="openSite('https://www.youtube.com')">▷</button></div>
 <section class="memory" aria-label="Uso de RAM do navegador">
@@ -161,6 +162,8 @@ document.addEventListener('keydown', event => {
    event.preventDefault(); document.getElementById('address').focus(); document.getElementById('address').select();
  }
 });
+window.setAdBlock = function(enabled) { document.getElementById('ad-block').checked = enabled; };
+document.getElementById('ad-block').addEventListener('change', e => send('set_ad_block', {enabled:e.target.checked}));
 window.setEcoMode = function(enabled) { document.getElementById('eco-mode').checked = enabled; };
 document.getElementById('eco-mode').addEventListener('change', e => send('set_eco_mode', {enabled:e.target.checked}));
 window.updateMemory = function(sample) {
