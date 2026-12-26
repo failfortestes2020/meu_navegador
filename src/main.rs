@@ -10,6 +10,8 @@ use tao::{
 };
 use wry::{Rect, WebViewBuilder};
 use serde::Deserialize;
+#[cfg(target_os = "windows")]
+use tao::platform::windows::WindowExtWindows;
 
 const SIDEBAR: u32 = 290;
 const COLLAPSED: u32 = 0;
@@ -32,6 +34,43 @@ enum Command {
     CloseTab { id: u64 },
     TabNavigated { id: u64, url: String },
     TabLoaded { id: u64, url: String },
+}
+
+// Reorder the existing launcher HWND, without creating a WebView inside Tao's callback.
+#[cfg(target_os = "windows")]
+fn raise_launcher(window: &tao::window::Window, x: i32, y: i32) {
+    use std::ffi::c_void;
+    type Hwnd = *mut c_void;
+    #[repr(C)]
+    struct WinRect { left: i32, top: i32, right: i32, bottom: i32 }
+    #[link(name = "user32")]
+    extern "system" {
+        fn EnumChildWindows(parent: Hwnd, callback: unsafe extern "system" fn(Hwnd, isize) -> i32, param: isize) -> i32;
+        fn GetWindowRect(hwnd: Hwnd, rect: *mut WinRect) -> i32;
+        fn GetParent(hwnd: Hwnd) -> Hwnd;
+        fn SetWindowPos(hwnd: Hwnd, after: Hwnd, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+    }
+    struct Search { root: Hwnd, x: i32, y: i32, found: Hwnd }
+    unsafe extern "system" fn visit(hwnd: Hwnd, context: isize) -> i32 {
+        let search = &mut *(context as *mut Search);
+        let mut rect = WinRect { left: 0, top: 0, right: 0, bottom: 0 };
+        if GetWindowRect(hwnd, &mut rect) == 0 { return 1; }
+        // Direct child only: the browser renderer may contain nested HWNDs.
+        if GetParent(hwnd) != search.root { return 1; }
+        if rect.right - rect.left == FLOAT_SIZE as i32 && rect.bottom - rect.top == FLOAT_SIZE as i32 {
+            search.found = hwnd;
+            return 0;
+        }
+        1
+    }
+    let mut search = Search { root: window.hwnd() as Hwnd, x, y, found: std::ptr::null_mut() };
+    unsafe {
+        EnumChildWindows(search.root, visit, &mut search as *mut Search as isize);
+        if !search.found.is_null() {
+            // HWND_TOP = null; SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE.
+            SetWindowPos(search.found, std::ptr::null_mut(), 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0010);
+        }
+    }
 }
 
 fn normalize_address(value: &str) -> String {
@@ -186,9 +225,10 @@ fn main() -> wry::Result<()> {
     let mut sidebar_width = COLLAPSED;
     let mut sidebar_open = false;
     let mut sidebar_animation: Option<(Instant, u32, u32)> = None;
+    let mut launcher_raise_at: Option<Instant> = Some(Instant::now() + Duration::from_millis(200));
 
     event_loop.run(move |event, _, control_flow| {
-        *control_flow = if sidebar_animation.is_some() { ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(16)) } else { ControlFlow::Wait };
+        *control_flow = if sidebar_animation.is_some() { ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(16)) } else if let Some(deadline) = launcher_raise_at { ControlFlow::WaitUntil(deadline) } else { ControlFlow::Wait };
         match event {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 *control_flow = ControlFlow::Exit;
@@ -201,6 +241,11 @@ fn main() -> wry::Result<()> {
                 for tab in &tabs { let _ = tab.view.set_bounds(page_rect(size.width, size.height, 0)); }
             }
             Event::MainEventsCleared => {
+                if launcher_raise_at.is_some_and(|deadline| Instant::now() >= deadline) {
+                    launcher_raise_at = None;
+                    #[cfg(target_os = "windows")]
+                    raise_launcher(&window, float_x, float_y);
+                }
                 if let Some((started, from, to)) = sidebar_animation {
                     let progress = (started.elapsed().as_secs_f32() * 1000.0 / ANIMATION_MS).min(1.0);
                     let eased = if progress < 0.5 { 4.0 * progress * progress * progress } else { 1.0 - (-2.0 * progress + 2.0).powi(3) / 2.0 };
@@ -301,6 +346,7 @@ fn main() -> wry::Result<()> {
                                     next_id += 1;
                                     tabs.push(BrowserTab { id, url: address, view, loading: true, last_active: Instant::now() });
                                     active = id;
+                                    launcher_raise_at = Some(Instant::now() + Duration::from_millis(180));
                                     tab_sync_pending = true;
                                 }
                                 Err(err) => eprintln!("Erro ao criar aba: {err}"),
@@ -312,6 +358,7 @@ fn main() -> wry::Result<()> {
                                     let _ = tab.view.set_visible(tab.id == id);
                                 }
                                 active = id;
+                                launcher_raise_at = Some(Instant::now() + Duration::from_millis(120));
                                 if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == id) { tab.last_active = Instant::now(); }
                                 tab_sync_pending = true;
                             }
@@ -332,6 +379,7 @@ fn main() -> wry::Result<()> {
                             }
                         }
                         Command::TabNavigated { id, url } => {
+                            if id == active { launcher_raise_at = Some(Instant::now() + Duration::from_millis(160)); }
                             if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == id) {
                                 if tab.url != url || !tab.loading {
                                     tab.url = url;
@@ -341,6 +389,7 @@ fn main() -> wry::Result<()> {
                             }
                         }
                         Command::TabLoaded { id, url } => {
+                            if id == active { launcher_raise_at = Some(Instant::now() + Duration::from_millis(160)); }
                             if let Some(tab) = tabs.iter_mut().find(|tab| tab.id == id) {
                                 if tab.url != url || tab.loading {
                                     tab.url = url;
