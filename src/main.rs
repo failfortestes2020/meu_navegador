@@ -233,7 +233,7 @@ fn main() -> wry::Result<()> {
     let mut launcher_raise_at: Option<Instant> = Some(Instant::now() + Duration::from_millis(200));
 
     event_loop.run(move |event, _, control_flow| {
-        *control_flow = if sidebar_animation.is_some() { ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(16)) } else if let Some(deadline) = launcher_raise_at { ControlFlow::WaitUntil(deadline) } else { ControlFlow::Wait };
+        *control_flow = if sidebar_animation.is_some() { ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(16)) } else if let Some(deadline) = launcher_raise_at { ControlFlow::WaitUntil(deadline) } else if eco_mode { ControlFlow::WaitUntil(last_eco_check + Duration::from_secs(30)) } else { ControlFlow::Wait };
         match event {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 *control_flow = ControlFlow::Exit;
