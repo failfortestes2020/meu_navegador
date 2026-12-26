@@ -182,7 +182,7 @@ fn main() -> wry::Result<()> {
                 *control_flow = ControlFlow::Exit;
             }
             Event::WindowEvent { event: WindowEvent::Resized(size), .. } => {
-                let _ = _sidebar.set_bounds(sidebar_rect(size.height));
+                let _ = _sidebar.set_bounds(sidebar_rect(sidebar_width, size.height));
                 for tab in &tabs { let _ = tab.view.set_bounds(page_rect(size.width, size.height, sidebar_width)); }
             }
             Event::MainEventsCleared => {
